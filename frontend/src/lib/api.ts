@@ -1,0 +1,223 @@
+import { API_URL } from './supabase';
+
+async function apiFetch<T>(
+  path: string,
+  options: RequestInit = {},
+  token?: string
+): Promise<T> {
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    ...(options.headers as Record<string, string>),
+  };
+
+  if (token) {
+    headers['Authorization'] = `Bearer ${token}`;
+  }
+
+  let response: Response;
+  try {
+    response = await fetch(`${API_URL}${path}`, {
+      ...options,
+      headers,
+    });
+  } catch (err: any) {
+    throw new Error("Unable to connect to the LabReport AI API server. Please ensure the backend is running on port 8000.");
+  }
+
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({ message: 'Request failed' }));
+    const msg = error.detail?.message || error.message || error.detail || `HTTP ${response.status}`;
+    throw new Error(msg);
+  }
+
+  return response.json();
+}
+
+// ── Auth ──────────────────────────────────────────────────────────────────────
+export interface AuthUser {
+  id: string;
+  email: string;
+  role: 'user' | 'admin';
+}
+
+export interface AuthResponse {
+  access_token: string;
+  token_type: string;
+  user: AuthUser;
+}
+
+export interface SendCodeResponse {
+  message: string;
+  email: string;
+  email_delivered: boolean;
+  demo_code?: string;
+  expires_in_seconds: number;
+}
+
+export async function sendVerificationCode(email: string): Promise<SendCodeResponse> {
+  return apiFetch<SendCodeResponse>('/api/v1/auth/send-code', {
+    method: 'POST',
+    body: JSON.stringify({ email }),
+  });
+}
+
+export async function verifyCode(email: string, code: string, role: 'user' | 'admin' = 'user'): Promise<AuthResponse> {
+  return apiFetch<AuthResponse>('/api/v1/auth/verify-code', {
+    method: 'POST',
+    body: JSON.stringify({ email, code, role }),
+  });
+}
+
+export async function loginUser(email: string, password: string): Promise<AuthResponse> {
+  return apiFetch<AuthResponse>('/api/v1/auth/login', {
+    method: 'POST',
+    body: JSON.stringify({ email, password }),
+  });
+}
+
+export async function registerUser(email: string, password: string, role: 'user' | 'admin' = 'user'): Promise<AuthResponse> {
+  return apiFetch<AuthResponse>('/api/v1/auth/register', {
+    method: 'POST',
+    body: JSON.stringify({ email, password, role }),
+  });
+}
+
+export async function getCurrentUser(token: string): Promise<{ user: AuthUser }> {
+  return apiFetch<{ user: AuthUser }>('/api/v1/me', {}, token);
+}
+
+// ── Analyze (public) ──────────────────────────────────────────────────────────
+export interface AnalysisRow {
+  name: string;
+  value: string;
+  unit?: string;
+  reference_range?: string;
+}
+
+export interface FlaggedRow {
+  name: string;
+  canonical_name: string | null;
+  biomarker_id: string | null;
+  value: string;
+  value_num: number | null;
+  unit: string;
+  reference_range: string;
+  ref_low: number | null;
+  ref_high: number | null;
+  flag: 'low' | 'normal' | 'high' | 'unknown';
+  match_score: number;
+  explanation?: string;
+}
+
+export interface AnalyzeResponse {
+  results: FlaggedRow[];
+  summary: { total: number; normal: number; low: number; high: number; unknown: number };
+  disclaimer: string;
+}
+
+export async function analyzeRows(rows: AnalysisRow[], token?: string): Promise<AnalyzeResponse> {
+  return apiFetch<AnalyzeResponse>('/api/v1/analyze', {
+    method: 'POST',
+    body: JSON.stringify({ rows }),
+  }, token);
+}
+
+// ── Reports ───────────────────────────────────────────────────────────────────
+export interface ExtractedReportRow {
+  raw_name: string;
+  value_text: string;
+  unit: string;
+  range_text: string;
+}
+
+export interface UploadResponse {
+  report_id: string;
+  status: string;
+  extracted_rows: ExtractedReportRow[];
+  message: string;
+}
+
+export async function uploadReport(file: File, token: string): Promise<UploadResponse> {
+  const form = new FormData();
+  form.append('file', file);
+
+  const response = await fetch(`${API_URL}/api/v1/reports`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+    body: form,
+  });
+
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({}));
+    const msg = error.detail?.message || error.message || 'Upload failed';
+    throw new Error(msg);
+  }
+
+  return response.json();
+}
+
+export async function confirmReportRows<T = any>(
+  reportId: string,
+  rows: ExtractedReportRow[],
+  token: string
+): Promise<T> {
+  return apiFetch<T>(`/api/v1/reports/${reportId}/rows`, {
+    method: 'PUT',
+    body: JSON.stringify({ rows }),
+  }, token);
+}
+
+export async function explainReport<T = any>(reportId: string, token: string): Promise<T> {
+  return apiFetch<T>(`/api/v1/reports/${reportId}/explain`, {
+    method: 'POST',
+  }, token);
+}
+
+export async function getReport<T = any>(reportId: string, token: string): Promise<T> {
+  return apiFetch<T>(`/api/v1/reports/${reportId}`, {}, token);
+}
+
+export async function listReports<T = any>(token: string, page = 1, scope: 'my' | 'all' = 'my'): Promise<T> {
+  return apiFetch<T>(`/api/v1/reports?page=${page}&scope=${scope}`, {}, token);
+}
+
+export async function deleteReport<T = any>(reportId: string, token: string): Promise<T> {
+  return apiFetch<T>(`/api/v1/reports/${reportId}`, { method: 'DELETE' }, token);
+}
+
+export async function getChecklist<T = any>(reportId: string, token: string): Promise<T> {
+  return apiFetch<T>(`/api/v1/reports/${reportId}/checklist`, {}, token);
+}
+
+export async function getAdminStats<T = any>(token: string): Promise<T> {
+  return apiFetch<T>('/api/v1/admin/stats', {}, token);
+}
+
+export async function getAdminFeedback<T = any>(token: string): Promise<T> {
+  return apiFetch<T>('/api/v1/admin/feedback', {}, token);
+}
+
+export async function submitFeedback(category: string, message: string, token: string) {
+  return apiFetch('/api/v1/admin/feedback', {
+    method: 'POST',
+    body: JSON.stringify({ category, message }),
+  }, token);
+}
+
+export async function deleteAccount(token: string) {
+  return apiFetch('/api/v1/users/me', {
+    method: 'DELETE',
+  }, token);
+}
+
+export async function acceptConsent(token: string) {
+  return apiFetch('/api/v1/auth/consent', {
+    method: 'POST',
+    body: JSON.stringify({ accepted: true }),
+  }, token);
+}
+
+// ── Health ────────────────────────────────────────────────────────────────────
+export async function checkHealth() {
+  return apiFetch<{ status: string }>('/health');
+}

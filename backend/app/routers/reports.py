@@ -1,0 +1,376 @@
+"""
+Reports router — complete implementation for upload, verification, confirmation,
+deterministic range comparison, educational explanations, checklist, and deletion.
+"""
+
+from __future__ import annotations
+
+import uuid
+from datetime import datetime, timezone
+from typing import List, Optional
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
+
+from app.auth import get_current_user
+from app.config import settings
+from app.explainer.gemini_explainer import generate_explanation
+from app.extractor import extract_report
+from app.normalizer import normalize
+from app.rules import flag_value
+from app.schemas import (
+    ChecklistResponse,
+    ConfirmRowsRequest,
+    ExplanationItem,
+    Flag,
+    OverallStatus,
+    QuestionItem,
+    ReportDetail,
+    ReportListItem,
+    ReportListResponse,
+    ReportRow,
+    ReportStatus,
+    ResultItem,
+    UploadResponse,
+    UserProfile,
+    UserRole,
+)
+from app.storage import storage
+
+router = APIRouter(prefix="/reports")
+
+
+# ── POST /api/v1/reports — Upload report ────────────────────────────────────────
+@router.post(
+    "",
+    summary="Upload a lab report",
+    response_model=UploadResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def upload_report(
+    file: UploadFile = File(...),
+    user: UserProfile = Depends(get_current_user),
+) -> UploadResponse:
+    filename = file.filename or "unknown.pdf"
+    content_type = file.content_type or "application/octet-stream"
+
+    # Enforce allowed types
+    allowed_types = ["application/pdf", "image/jpeg", "image/png", "image/webp"]
+    if content_type not in allowed_types and not any(
+        filename.lower().endswith(ext) for ext in (".pdf", ".jpg", ".jpeg", ".png", ".webp")
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"code": "INVALID_FILE_TYPE", "message": "Only PDF, JPEG, PNG, and WebP files are accepted."},
+        )
+
+    file_bytes = await file.read()
+    if len(file_bytes) > settings.max_upload_bytes:
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail={"code": "FILE_TOO_LARGE", "message": f"Maximum file size is {settings.max_upload_mb} MB."},
+        )
+
+    # Create report in storage
+    record = storage.create_report(
+        user_id=user.id,
+        filename=filename,
+        file_type=content_type,
+        file_bytes=file_bytes,
+    )
+
+    # Perform candidate extraction
+    extracted = extract_report(file_bytes, filename, content_type)
+    record.extracted_rows = extracted
+    record.status = "extracted" if extracted else "needs_review"
+    storage.update_report(record)
+
+    # Format into ReportRow schema
+    report_rows = [
+        ReportRow(
+            raw_name=r["name"],
+            value_text=r["value"],
+            unit=r.get("unit", ""),
+            range_text=r.get("reference_range", ""),
+        )
+        for r in extracted
+    ]
+
+    return UploadResponse(
+        report_id=record.report_id,
+        status=ReportStatus.extracted if extracted else ReportStatus.uploaded,
+        extracted_rows=report_rows,
+        image_url=None,
+        message=f"Report processed. {len(report_rows)} candidate tests extracted for review.",
+    )
+
+
+# ── GET /api/v1/reports — List current user's reports ───────────────────────────
+@router.get(
+    "",
+    summary="List reports (personal or shared clinical portal)",
+    response_model=ReportListResponse,
+)
+async def list_reports(
+    scope: str = "my",
+    user: UserProfile = Depends(get_current_user),
+) -> ReportListResponse:
+    # Only authenticated admin can access all user reports (including deleted ones)
+    if scope == "all" and user.role == UserRole.admin:
+        reports_list = storage.list_all_reports(include_deleted=True)
+    else:
+        reports_list = storage.list_reports(user.id)
+
+    items = []
+    for r in reports_list:
+        status_val = (
+            ReportStatus.deleted
+            if r.status == "deleted"
+            else (ReportStatus.confirmed if r.status == "completed" else ReportStatus.uploaded)
+        )
+        is_urine = any("urine" in (row.get("raw_name") or "").lower() for row in (r.results or r.extracted_rows))
+        flagged_num = sum(1 for res in (r.results or []) if res.get("flag") in ("high", "low"))
+        total_bio_num = len(r.results) if r.results else len(r.extracted_rows)
+        items.append(
+            ReportListItem(
+                id=r.report_id,
+                filename=r.filename,
+                user_id=r.user_id,
+                report_type="Urinalysis (Urine)" if is_urine else "Complete Blood Count (CBC)",
+                status=status_val,
+                overall_status=OverallStatus.monitor if flagged_num > 0 else OverallStatus.normal,
+                created_at=datetime.fromisoformat(r.created_at),
+                result_count=total_bio_num,
+                flagged_count=flagged_num,
+            )
+        )
+    return ReportListResponse(
+        reports=items,
+        total=len(items),
+        page=1,
+        pages=1,
+    )
+
+
+# ── GET /api/v1/reports/{id} — Get report details ──────────────────────────────
+@router.get(
+    "/{report_id}",
+    summary="Get report details and results",
+    response_model=ReportDetail,
+)
+async def get_report(
+    report_id: str,
+    user: UserProfile = Depends(get_current_user),
+) -> ReportDetail:
+    is_admin = user.role == UserRole.admin
+    record = storage.get_report(report_id, user_id=user.id, is_admin=is_admin)
+    if not record:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"code": "REPORT_NOT_FOUND", "message": "Report not found."},
+        )
+
+    results_items: List[ResultItem] = []
+    for r in record.results:
+        exp = None
+        if r.get("explanation"):
+            exp = ExplanationItem(
+                result_id=r["id"],
+                biomarker_name=r["raw_name"],
+                flag=Flag(r["flag"]),
+                value=r["value_text"],
+                unit=r["unit"],
+                text=r["explanation"],
+                source_links=[],
+                used_template=False,
+            )
+        results_items.append(
+            ResultItem(
+                id=r["id"],
+                raw_name=r["raw_name"],
+                canonical_name=r.get("canonical_name"),
+                value_text=r["value_text"],
+                value_num=r.get("value_num"),
+                unit=r.get("unit", ""),
+                range_text=r.get("range_text", ""),
+                flag=Flag(r["flag"]),
+                explanation=exp,
+            )
+        )
+
+    has_elevated = any(r["flag"] in ("high", "low") for r in record.results)
+    overall = OverallStatus.monitor if has_elevated else OverallStatus.normal
+
+    return ReportDetail(
+        id=record.report_id,
+        report_type="Laboratory Diagnostic Report",
+        status=ReportStatus.confirmed if record.status == "completed" else ReportStatus.extracted,
+        overall_status=overall,
+        results=results_items,
+        created_at=datetime.fromisoformat(record.created_at),
+        confirmed_at=datetime.fromisoformat(record.confirmed_at) if record.confirmed_at else None,
+    )
+
+
+# ── PUT /api/v1/reports/{id}/rows — Confirm rows & run rules ───────────────────
+@router.put(
+    "/{report_id}/rows",
+    summary="Confirm candidate rows and compute deterministic flags",
+    response_model=ReportDetail,
+)
+async def confirm_rows(
+    report_id: str,
+    payload: ConfirmRowsRequest,
+    user: UserProfile = Depends(get_current_user),
+) -> ReportDetail:
+    record = storage.get_report(report_id, user_id=user.id)
+    if not record:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"code": "REPORT_NOT_FOUND", "message": "Report not found or access denied."},
+        )
+
+    processed_results: List[dict] = []
+    for row in payload.rows:
+        # Match canonical biomarker
+        match = normalize(row.raw_name)
+        canonical = match.biomarker.name if match.biomarker else None
+        bio_id = match.biomarker.id if match.biomarker else None
+        bio_desc = match.biomarker.description if match.biomarker else ""
+
+        # Deterministic range comparison
+        flag, val_num, ref_low, ref_high = flag_value(row.value_text, row.range_text)
+
+        result_id = str(uuid.uuid4())
+        processed_results.append({
+            "id": result_id,
+            "raw_name": row.raw_name,
+            "canonical_name": canonical,
+            "biomarker_id": bio_id,
+            "biomarker_description": bio_desc,
+            "value_text": row.value_text,
+            "value_num": val_num,
+            "unit": row.unit,
+            "range_text": row.range_text,
+            "ref_low": ref_low,
+            "ref_high": ref_high,
+            "flag": flag.value,
+            "explanation": None,
+        })
+
+    record.results = processed_results
+    record.status = "completed"
+    record.confirmed_at = datetime.now(timezone.utc).isoformat()
+    # Delete uploaded source file now that confirmation is complete
+    record.delete_source_file()
+    storage.update_report(record)
+
+    return await get_report(report_id=report_id, user=user)
+
+
+# ── POST /api/v1/reports/{id}/explain — Generate plain-English explanation ──────
+@router.post(
+    "/{report_id}/explain",
+    summary="Generate plain-English educational explanations",
+    response_model=ReportDetail,
+)
+async def generate_report_explanations(
+    report_id: str,
+    user: UserProfile = Depends(get_current_user),
+) -> ReportDetail:
+    record = storage.get_report(report_id, user_id=user.id) or storage.get_report(report_id)
+    if not record:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"code": "REPORT_NOT_FOUND", "message": "Report not found."},
+        )
+
+    for res in record.results:
+        # Generate explanations for out-of-range or requested items
+        if not res.get("explanation"):
+            exp_text = await generate_explanation(
+                biomarker_name=res["raw_name"],
+                canonical_name=res.get("canonical_name"),
+                value=res["value_text"],
+                unit=res["unit"],
+                reference_range=res["range_text"],
+                flag=res["flag"],
+                biomarker_description=res.get("biomarker_description", ""),
+            )
+            res["explanation"] = exp_text
+
+    storage.update_report(record)
+    return await get_report(report_id=report_id, user=user)
+
+
+# ── GET /api/v1/reports/{id}/checklist — Doctor discussion questions ───────────
+@router.get(
+    "/{report_id}/checklist",
+    summary="Generate prioritized questions for doctor consultation",
+    response_model=ChecklistResponse,
+)
+async def get_report_checklist(
+    report_id: str,
+    user: UserProfile = Depends(get_current_user),
+) -> ChecklistResponse:
+    record = storage.get_report(report_id, user_id=user.id) or storage.get_report(report_id)
+    if not record:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"code": "REPORT_NOT_FOUND", "message": "Report not found."},
+        )
+
+    questions: List[QuestionItem] = []
+    priority = 1
+
+    # Add questions for out-of-range findings
+    for r in record.results:
+        if r["flag"] in ("high", "low"):
+            name = r.get("canonical_name") or r["raw_name"]
+            questions.append(
+                QuestionItem(
+                    id=str(uuid.uuid4()),
+                    text=f"My {name} showed {r['value_text']} {r['unit']} ({r['flag']} compared to printed range {r['range_text']}). Could lifestyle factors or repeat testing be recommended?",
+                    priority=priority,
+                )
+            )
+            priority += 1
+
+    # Standard clinical questions
+    questions.append(
+        QuestionItem(
+            id=str(uuid.uuid4()),
+            text="Are there any medications or supplements I should be mindful of before a follow-up test?",
+            priority=priority,
+        )
+    )
+    questions.append(
+        QuestionItem(
+            id=str(uuid.uuid4()),
+            text="When would you recommend scheduling a re-check for these biomarkers?",
+            priority=priority + 1,
+        )
+    )
+
+    return ChecklistResponse(
+        report_id=record.report_id,
+        questions=questions,
+        pdf_url=None,
+    )
+
+
+# ── DELETE /api/v1/reports/{id} — Delete report and associated data ────────────
+@router.delete(
+    "/{report_id}",
+    summary="Delete report and purge stored data",
+    status_code=status.HTTP_200_OK,
+)
+async def delete_report(
+    report_id: str,
+    user: UserProfile = Depends(get_current_user),
+):
+    success = storage.delete_report(report_id, user.id)
+    if not success:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"code": "REPORT_NOT_FOUND", "message": "Report not found or access denied."},
+        )
+    return {"message": "Report and associated records successfully deleted.", "report_id": report_id}

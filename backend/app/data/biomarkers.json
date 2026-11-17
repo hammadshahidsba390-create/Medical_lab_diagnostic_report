@@ -1,0 +1,317 @@
+[
+  {
+    "id": "hemoglobin",
+    "name": "Hemoglobin",
+    "category": "CBC",
+    "unit": "g/dL",
+    "description": "A protein in red blood cells that carries oxygen from the lungs to the rest of the body and returns carbon dioxide from the body back to the lungs.",
+    "source_url": "https://medlineplus.gov/lab-tests/hemoglobin-test/",
+    "aliases": ["hemoglobin", "hgb", "hb", "haemoglobin"]
+  },
+  {
+    "id": "hematocrit",
+    "name": "Hematocrit",
+    "category": "CBC",
+    "unit": "%",
+    "description": "The proportion of red blood cells in your blood. A low hematocrit can be associated with anemia.",
+    "source_url": "https://medlineplus.gov/lab-tests/hematocrit-test/",
+    "aliases": ["hematocrit", "hct", "haematocrit", "pcv", "packed cell volume"]
+  },
+  {
+    "id": "rbc",
+    "name": "Red Blood Cell Count",
+    "category": "CBC",
+    "unit": "x10⁶/µL",
+    "description": "The number of red blood cells in your blood. Red blood cells carry oxygen throughout your body.",
+    "source_url": "https://medlineplus.gov/lab-tests/red-blood-cell-rbc-count/",
+    "aliases": ["red blood cell count", "rbc", "rbc count", "red blood cells", "erythrocyte count", "erythrocytes"]
+  },
+  {
+    "id": "wbc",
+    "name": "White Blood Cell Count",
+    "category": "CBC",
+    "unit": "x10³/µL",
+    "description": "The number of white blood cells in your blood. White blood cells are part of your immune system and help fight infection.",
+    "source_url": "https://medlineplus.gov/lab-tests/white-blood-count-wbc/",
+    "aliases": ["white blood cell count", "wbc", "wbc count", "white blood cells", "leucocyte count", "leucocytes", "leukocytes", "leukocyte count", "tlc", "total leucocyte count", "total leukocyte count"]
+  },
+  {
+    "id": "platelets",
+    "name": "Platelet Count",
+    "category": "CBC",
+    "unit": "x10³/µL",
+    "description": "The number of platelets in your blood. Platelets help your blood clot to stop bleeding.",
+    "source_url": "https://medlineplus.gov/lab-tests/platelet-count/",
+    "aliases": ["platelet count", "platelets", "plt", "thrombocyte count", "thrombocytes"]
+  },
+  {
+    "id": "mcv",
+    "name": "Mean Corpuscular Volume",
+    "category": "CBC",
+    "unit": "fL",
+    "description": "The average size of your red blood cells. Abnormal MCV can help identify the type of anemia.",
+    "source_url": "https://medlineplus.gov/lab-tests/mcv-mean-corpuscular-volume/",
+    "aliases": ["mean corpuscular volume", "mcv"]
+  },
+  {
+    "id": "mch",
+    "name": "Mean Corpuscular Hemoglobin",
+    "category": "CBC",
+    "unit": "pg",
+    "description": "The average amount of hemoglobin in each red blood cell.",
+    "source_url": "https://medlineplus.gov/lab-tests/mch-mean-corpuscular-hemoglobin/",
+    "aliases": ["mean corpuscular hemoglobin", "mch"]
+  },
+  {
+    "id": "mchc",
+    "name": "Mean Corpuscular Hemoglobin Concentration",
+    "category": "CBC",
+    "unit": "g/dL",
+    "description": "The average concentration of hemoglobin in a given volume of red blood cells.",
+    "source_url": "https://medlineplus.gov/lab-tests/mchc-test/",
+    "aliases": ["mean corpuscular hemoglobin concentration", "mchc"]
+  },
+  {
+    "id": "neutrophils",
+    "name": "Neutrophils",
+    "category": "CBC",
+    "unit": "%",
+    "description": "A type of white blood cell that helps fight infection, especially bacterial infections.",
+    "source_url": "https://medlineplus.gov/lab-tests/blood-differential/",
+    "aliases": ["neutrophils", "neutrophil", "neut", "neut%", "polymorphs", "segs"]
+  },
+  {
+    "id": "lymphocytes",
+    "name": "Lymphocytes",
+    "category": "CBC",
+    "unit": "%",
+    "description": "A type of white blood cell important for your immune system. They include T cells, B cells, and natural killer cells.",
+    "source_url": "https://medlineplus.gov/lab-tests/blood-differential/",
+    "aliases": ["lymphocytes", "lymphocyte", "lymph", "lymph%"]
+  },
+  {
+    "id": "esr",
+    "name": "Erythrocyte Sedimentation Rate",
+    "category": "CBC",
+    "unit": "mm/hr",
+    "description": "Measures how quickly red blood cells settle at the bottom of a test tube. A high rate can be associated with inflammation in the body.",
+    "source_url": "https://medlineplus.gov/lab-tests/erythrocyte-sedimentation-rate-esr/",
+    "aliases": ["erythrocyte sedimentation rate", "esr", "sed rate"]
+  },
+  {
+    "id": "glucose_fasting",
+    "name": "Fasting Blood Glucose",
+    "category": "Metabolic",
+    "unit": "mg/dL",
+    "description": "The level of sugar in your blood after not eating for at least 8 hours. It is used to check for diabetes and prediabetes.",
+    "source_url": "https://medlineplus.gov/lab-tests/blood-glucose-test/",
+    "aliases": ["fasting blood glucose", "fbs", "fasting glucose", "fasting blood sugar", "glucose fasting", "blood glucose fasting", "fbg"]
+  },
+  {
+    "id": "glucose_random",
+    "name": "Random Blood Glucose",
+    "category": "Metabolic",
+    "unit": "mg/dL",
+    "description": "The level of sugar in your blood at any time of day. A very high value can indicate diabetes.",
+    "source_url": "https://medlineplus.gov/lab-tests/blood-glucose-test/",
+    "aliases": ["random blood glucose", "rbs", "random glucose", "random blood sugar", "glucose random", "blood glucose random", "rbg", "blood sugar"]
+  },
+  {
+    "id": "hba1c",
+    "name": "HbA1c (Glycated Hemoglobin)",
+    "category": "Metabolic",
+    "unit": "%",
+    "description": "Measures your average blood sugar level over the past 2-3 months. It is a key test for monitoring diabetes control.",
+    "source_url": "https://medlineplus.gov/lab-tests/hemoglobin-a1c-hba1c-test/",
+    "aliases": ["hba1c", "hemoglobin a1c", "glycated hemoglobin", "a1c", "glycosylated hemoglobin", "hb a1c"]
+  },
+  {
+    "id": "bun",
+    "name": "Blood Urea Nitrogen",
+    "category": "Metabolic",
+    "unit": "mg/dL",
+    "description": "Measures the amount of nitrogen in your blood from the waste product urea. It indicates how well your kidneys are working.",
+    "source_url": "https://medlineplus.gov/lab-tests/bun-blood-urea-nitrogen/",
+    "aliases": ["blood urea nitrogen", "bun", "urea nitrogen", "urea"]
+  },
+  {
+    "id": "creatinine",
+    "name": "Creatinine",
+    "category": "Metabolic",
+    "unit": "mg/dL",
+    "description": "A waste product from the normal breakdown of muscle tissue. The level in your blood indicates how well your kidneys are filtering.",
+    "source_url": "https://medlineplus.gov/lab-tests/creatinine-test/",
+    "aliases": ["creatinine", "creat", "serum creatinine", "s. creatinine"]
+  },
+  {
+    "id": "egfr",
+    "name": "Estimated Glomerular Filtration Rate",
+    "category": "Metabolic",
+    "unit": "mL/min/1.73m²",
+    "description": "An estimate of how well your kidneys filter waste from the blood. A low value can indicate kidney disease.",
+    "source_url": "https://medlineplus.gov/lab-tests/glomerular-filtration-rate-gfr-test/",
+    "aliases": ["estimated glomerular filtration rate", "egfr", "gfr", "glomerular filtration rate"]
+  },
+  {
+    "id": "sodium",
+    "name": "Sodium",
+    "category": "Metabolic",
+    "unit": "mEq/L",
+    "description": "An electrolyte that helps control the amount of fluid in your body and helps your nerves and muscles work properly.",
+    "source_url": "https://medlineplus.gov/lab-tests/sodium-blood-test/",
+    "aliases": ["sodium", "na", "na+", "serum sodium", "s. sodium"]
+  },
+  {
+    "id": "potassium",
+    "name": "Potassium",
+    "category": "Metabolic",
+    "unit": "mEq/L",
+    "description": "An electrolyte essential for your heart, muscles, and nerves to work properly.",
+    "source_url": "https://medlineplus.gov/lab-tests/potassium-blood-test/",
+    "aliases": ["potassium", "k", "k+", "serum potassium", "s. potassium"]
+  },
+  {
+    "id": "total_cholesterol",
+    "name": "Total Cholesterol",
+    "category": "Lipid",
+    "unit": "mg/dL",
+    "description": "The total amount of cholesterol in your blood, including LDL and HDL. High total cholesterol can increase heart disease risk.",
+    "source_url": "https://medlineplus.gov/lab-tests/cholesterol-levels/",
+    "aliases": ["total cholesterol", "cholesterol total", "cholesterol", "tc", "t. cholesterol", "serum cholesterol"]
+  },
+  {
+    "id": "ldl",
+    "name": "LDL Cholesterol",
+    "category": "Lipid",
+    "unit": "mg/dL",
+    "description": "Often called 'bad' cholesterol. High LDL levels can lead to plaque buildup in arteries, increasing heart disease risk.",
+    "source_url": "https://medlineplus.gov/lab-tests/ldl-bad-cholesterol-test/",
+    "aliases": ["ldl cholesterol", "ldl", "ldl-c", "low density lipoprotein", "bad cholesterol", "ldl direct"]
+  },
+  {
+    "id": "hdl",
+    "name": "HDL Cholesterol",
+    "category": "Lipid",
+    "unit": "mg/dL",
+    "description": "Often called 'good' cholesterol. HDL helps remove other forms of cholesterol from your bloodstream.",
+    "source_url": "https://medlineplus.gov/lab-tests/hdl-good-cholesterol-test/",
+    "aliases": ["hdl cholesterol", "hdl", "hdl-c", "high density lipoprotein", "good cholesterol"]
+  },
+  {
+    "id": "triglycerides",
+    "name": "Triglycerides",
+    "category": "Lipid",
+    "unit": "mg/dL",
+    "description": "A type of fat in your blood. High levels can increase the risk of heart disease, especially combined with high LDL or low HDL.",
+    "source_url": "https://medlineplus.gov/lab-tests/triglycerides-test/",
+    "aliases": ["triglycerides", "tg", "trigs", "serum triglycerides"]
+  },
+  {
+    "id": "alt",
+    "name": "Alanine Aminotransferase",
+    "category": "Liver",
+    "unit": "U/L",
+    "description": "An enzyme mainly found in the liver. A high level can indicate liver damage or disease.",
+    "source_url": "https://medlineplus.gov/lab-tests/alt-blood-test/",
+    "aliases": ["alanine aminotransferase", "alt", "sgpt", "alanine transaminase", "serum glutamic pyruvic transaminase"]
+  },
+  {
+    "id": "ast",
+    "name": "Aspartate Aminotransferase",
+    "category": "Liver",
+    "unit": "U/L",
+    "description": "An enzyme found in the liver, heart, and muscles. A high level can indicate damage to these organs.",
+    "source_url": "https://medlineplus.gov/lab-tests/ast-test/",
+    "aliases": ["aspartate aminotransferase", "ast", "sgot", "aspartate transaminase", "serum glutamic oxaloacetic transaminase"]
+  },
+  {
+    "id": "bilirubin_total",
+    "name": "Total Bilirubin",
+    "category": "Liver",
+    "unit": "mg/dL",
+    "description": "A yellow substance produced when red blood cells break down. High levels can cause jaundice and may indicate liver problems.",
+    "source_url": "https://medlineplus.gov/lab-tests/bilirubin-blood-test/",
+    "aliases": ["total bilirubin", "bilirubin total", "bilirubin", "t. bilirubin", "serum bilirubin", "t. bil"]
+  },
+  {
+    "id": "albumin",
+    "name": "Albumin",
+    "category": "Liver",
+    "unit": "g/dL",
+    "description": "A protein made by the liver. Low levels can indicate liver disease, kidney disease, or malnutrition.",
+    "source_url": "https://medlineplus.gov/lab-tests/albumin-blood-test/",
+    "aliases": ["albumin", "alb", "serum albumin", "s. albumin"]
+  },
+  {
+    "id": "tsh",
+    "name": "Thyroid Stimulating Hormone",
+    "category": "Thyroid",
+    "unit": "mIU/L",
+    "description": "A hormone that tells the thyroid gland to make thyroid hormones. Abnormal levels can indicate thyroid problems.",
+    "source_url": "https://medlineplus.gov/lab-tests/tsh-thyroid-stimulating-hormone-test/",
+    "aliases": ["thyroid stimulating hormone", "tsh", "thyrotropin"]
+  },
+  {
+    "id": "urine_specific_gravity",
+    "name": "Urine Specific Gravity",
+    "category": "Urinalysis",
+    "unit": "",
+    "description": "Measures the concentration of particles in urine, reflecting kidney fluid balance and hydration levels.",
+    "source_url": "https://medlineplus.gov/lab-tests/urinalysis/",
+    "aliases": ["urine specific gravity", "specific gravity", "sp. gr.", "sp gr", "s.g.", "sg"]
+  },
+  {
+    "id": "urine_ph",
+    "name": "Urine pH",
+    "category": "Urinalysis",
+    "unit": "",
+    "description": "Measures the acidity or alkalinity of urine, which helps detect metabolic or kidney conditions and stone risk.",
+    "source_url": "https://medlineplus.gov/lab-tests/urinalysis/",
+    "aliases": ["urine ph", "ph", "ph urine", "reaction"]
+  },
+  {
+    "id": "urine_protein",
+    "name": "Urine Protein",
+    "category": "Urinalysis",
+    "unit": "mg/dL",
+    "description": "Checks for elevated protein in urine. Kidneys normally filter protein; higher amounts can indicate kidney stress or dehydration.",
+    "source_url": "https://medlineplus.gov/lab-tests/urinalysis/",
+    "aliases": ["urine protein", "protein urine", "protein", "albumin urine", "urine albumin"]
+  },
+  {
+    "id": "urine_glucose",
+    "name": "Urine Glucose",
+    "category": "Urinalysis",
+    "unit": "mg/dL",
+    "description": "Detects presence of sugar in urine. Sugar usually only spills into urine when blood glucose levels are unusually high.",
+    "source_url": "https://medlineplus.gov/lab-tests/urinalysis/",
+    "aliases": ["urine glucose", "glucose urine", "sugar urine", "urine sugar"]
+  },
+  {
+    "id": "urine_ketones",
+    "name": "Urine Ketones",
+    "category": "Urinalysis",
+    "unit": "mg/dL",
+    "description": "Measures ketones, produced when the body burns fat instead of carbohydrates for energy (e.g. fasting, low-carb diet, or diabetes).",
+    "source_url": "https://medlineplus.gov/lab-tests/urinalysis/",
+    "aliases": ["urine ketones", "ketones", "ketones urine", "ketone body"]
+  },
+  {
+    "id": "urine_leukocytes",
+    "name": "Urine Leukocyte Esterase",
+    "category": "Urinalysis",
+    "unit": "cells/µL",
+    "description": "An enzyme produced by white blood cells. Its presence in urine can indicate urinary tract inflammation or infection.",
+    "source_url": "https://medlineplus.gov/lab-tests/urinalysis/",
+    "aliases": ["urine leukocyte esterase", "leukocyte esterase", "leukocytes urine", "pus cells urine", "wbc urine", "pus cells"]
+  },
+  {
+    "id": "urine_urobilinogen",
+    "name": "Urine Urobilinogen",
+    "category": "Urinalysis",
+    "unit": "mg/dL",
+    "description": "A breakdown byproduct of bilirubin. Normal urine contains small amounts; elevated levels can suggest liver or red blood cell breakdown.",
+    "source_url": "https://medlineplus.gov/lab-tests/urinalysis/",
+    "aliases": ["urine urobilinogen", "urobilinogen", "urobilinogen urine"]
+  }
+]
