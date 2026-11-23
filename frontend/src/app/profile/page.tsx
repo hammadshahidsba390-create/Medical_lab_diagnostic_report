@@ -230,7 +230,7 @@ export default function ProfilePage() {
 
           <CardContent className="space-y-3 pt-1">
             <p className="text-xs text-slate-600 leading-relaxed">
-              LabReport AI operates with an ephemeral data philosophy: original report uploads are purged from RAM immediately upon confirmation. If you choose to delete your account, your user profile and all structured biomarker records will be permanently erased.
+              The original report file is removed after you confirm its extracted values. Deleting your account removes your profile and saved report records.
             </p>
 
             <Button
@@ -253,7 +253,7 @@ export default function ProfilePage() {
                 Permanent Account Deletion
               </DialogTitle>
               <DialogDescription className="text-xs text-slate-500">
-                Are you completely sure? This action cannot be reversed. All your saved diagnostic reports and consultation questions will be erased.
+                Are you sure? This action cannot be reversed. Your account and saved report records will be removed.
               </DialogDescription>
             </DialogHeader>
 

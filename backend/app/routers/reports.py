@@ -6,9 +6,10 @@ deterministic range comparison, educational explanations, checklist, and deletio
 from __future__ import annotations
 
 import uuid
+import re
 from datetime import datetime, timezone
 from typing import List, Optional
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
 
 from app.auth import get_current_user
 from app.config import settings
@@ -37,6 +38,126 @@ from app.storage import storage
 
 router = APIRouter(prefix="/reports")
 
+REPORT_CATEGORIES = {
+    "blood", "cbc", "urine", "urinalysis", "metabolic", "lipid", "liver", "thyroid",
+    "kidney", "electrolytes", "cardiac", "coagulation", "auto", "general",
+}
+REPORT_CATEGORY_TYPES = {
+    "blood": "Complete Blood Count",
+    "urine": "Urinalysis",
+    "metabolic": "Metabolic Panel",
+    "lipid": "Lipid Profile",
+    "liver": "Liver Function Panel",
+    "thyroid": "Thyroid Panel",
+    "kidney": "Kidney Panel",
+    "electrolytes": "Electrolyte Panel",
+    "cardiac": "Cardiac Panel",
+    "coagulation": "Coagulation Panel",
+    "other": "Laboratory Report",
+}
+
+
+def detect_report_category(rows: list[dict] | None) -> str:
+    """Classify confirmed test names so report history can filter by panel."""
+    if not rows:
+        return "other"
+
+    names = " ".join(
+        (row.get("raw_name") or row.get("name") or row.get("canonical_name") or "").lower()
+        for row in rows
+    )
+
+    def has_any(*terms: str) -> bool:
+        return any(
+            re.search(rf"(?<![a-z0-9]){re.escape(term)}(?![a-z0-9])", names)
+            for term in terms
+        )
+
+    if has_any("urine", "urinalysis", "specific gravity", "ketone", "urobilinogen", "nitrite", "leukocyte esterase"):
+        return "urine"
+    if has_any("cholesterol", "triglyceride", "lipid", "hdl", "ldl", "vldl"):
+        return "lipid"
+    if has_any("sgpt", "sgot", "alt", "ast", "bilirubin", "alkaline phosphatase", "liver"):
+        return "liver"
+    if has_any("thyroid", "tsh", "free t3", "free t4", "total t3", "total t4"):
+        return "thyroid"
+    if has_any("troponin", "ctni", "bnp", "pro-bnp", "nt-probnp", "ck-mb", "cardiac"):
+        return "cardiac"
+    if has_any("d-dimer", "ddimer", "fibrinogen", "coagulation", "prothrombin", "inr", "aptt"):
+        return "coagulation"
+
+    renal_markers = sum(has_any(term) for term in ("creatinine", "egfr", "renal", "uric acid", "blood urea", "bun", "urea"))
+    has_metabolic_markers = has_any("glucose", "hba1c", "metabolic", "fasting blood sugar")
+    electrolyte_markers = sum(has_any(term) for term in ("sodium", "potassium", "chloride", "bicarbonate"))
+    if has_metabolic_markers:
+        return "metabolic"
+    if electrolyte_markers >= 2:
+        return "electrolytes"
+    if renal_markers >= 2:
+        return "kidney"
+    if has_any("hemoglobin", "haemoglobin", "hematocrit", "red blood cell", "rbc", "white blood cell", "wbc", "platelet", "cbc"):
+        return "blood"
+    return "other"
+
+
+def report_type_for_category(category: str) -> str:
+    base = REPORT_CATEGORY_TYPES.get(category, REPORT_CATEGORY_TYPES["other"])
+    return f"{base} (Blood)" if category not in ("urine", "other") else base
+
+
+def detect_report_type(rows: list[dict] | None) -> str:
+    """Intelligently detects specimen and clinical panel type from extracted biomarkers."""
+    category = detect_report_category(rows)
+    if category != "other":
+        return report_type_for_category(category)
+    if not rows:
+        return REPORT_CATEGORY_TYPES["other"]
+
+    names = " ".join(
+        (r.get("raw_name") or r.get("canonical_name") or "").lower() for r in rows
+    )
+
+    # 1. Routine Urinalysis (Urine)
+    urine_keywords = [
+        "urine", "specific gravity", "sp. gr.", "ketone", "urobilinogen",
+        "nitrite", "leukocyte esterase", "casts", "epithelial", "urinalysis"
+    ]
+    if any(k in names for k in urine_keywords):
+        return "Routine Urinalysis (Urine)"
+
+    # 2. Lipid Profile (Blood)
+    lipid_keywords = ["lipid", "cholesterol", "triglyceride", "hdl", "ldl", "vldl"]
+    if any(k in names for k in lipid_keywords):
+        return "Lipid Profile (Blood)"
+
+    # 3. Liver Function Panel (Blood)
+    liver_keywords = ["sgpt", "sgot", "alt", "ast", "bilirubin", "alkaline phosphatase", "alp"]
+    if any(k in names for k in liver_keywords):
+        return "Liver Function Panel (Blood)"
+
+    # 4. Thyroid Hormone Panel (Blood)
+    thyroid_keywords = ["tsh", "free t3", "free t4", "total t3", "thyroid"]
+    if any(k in names for k in thyroid_keywords):
+        return "Thyroid Hormone Panel (Blood)"
+
+    # 5. Cardiac Panel (Blood)
+    cardiac_keywords = ["troponin", "ctni", "bnp", "pro-bnp", "nt-probnp", "myoglobin", "ck-mb", "cardiac"]
+    if any(k in names for k in cardiac_keywords):
+        return "Cardiac Panel (Blood)"
+
+    # 6. Coagulation / Thrombosis (Blood)
+    coagulation_keywords = ["d-dimer", "ddimer", "fdp", "pt", "inr", "aptt", "fibrinogen", "coagulation"]
+    if any(k in names for k in coagulation_keywords):
+        return "Coagulation Panel (Blood)"
+
+    # 7. Metabolic / Renal (Blood)
+    metabolic_keywords = ["creatinine", "bun", "egfr", "urea", "glucose", "hba1c", "calcium", "metabolic"]
+    if any(k in names for k in metabolic_keywords):
+        return "Comprehensive Metabolic Panel (Blood)"
+
+    # Default to CBC (Blood)
+    return "Complete Blood Count (Blood)"
+
 
 # ── POST /api/v1/reports — Upload report ────────────────────────────────────────
 @router.post(
@@ -47,8 +168,20 @@ router = APIRouter(prefix="/reports")
 )
 async def upload_report(
     file: UploadFile = File(...),
+    category: str = Form("blood"),
     user: UserProfile = Depends(get_current_user),
 ) -> UploadResponse:
+    category = category.strip().lower()
+    if category == "cbc":
+        category = "blood"
+    elif category == "urinalysis":
+        category = "urine"
+    if category not in REPORT_CATEGORIES:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"code": "INVALID_CATEGORY", "message": "Choose a supported report category."},
+        )
+
     filename = file.filename or "unknown.pdf"
     content_type = file.content_type or "application/octet-stream"
 
@@ -75,12 +208,17 @@ async def upload_report(
         filename=filename,
         file_type=content_type,
         file_bytes=file_bytes,
+        report_category=category,
     )
 
     # Perform candidate extraction
     extracted = extract_report(file_bytes, filename, content_type)
     record.extracted_rows = extracted
     record.status = "extracted" if extracted else "needs_review"
+    if category in ("auto", "general") and extracted:
+        detected = detect_report_category(extracted)
+        if detected != "other":
+            record.report_category = detected
     storage.update_report(record)
 
     # Format into ReportRow schema
@@ -126,7 +264,10 @@ async def list_reports(
             if r.status == "deleted"
             else (ReportStatus.confirmed if r.status == "completed" else ReportStatus.uploaded)
         )
-        is_urine = any("urine" in (row.get("raw_name") or "").lower() for row in (r.results or r.extracted_rows))
+        report_rows = r.results or r.extracted_rows
+        detected_category = detect_report_category(report_rows)
+        category = detected_category if detected_category != "other" else r.report_category
+        detected_type = report_type_for_category(category)
         flagged_num = sum(1 for res in (r.results or []) if res.get("flag") in ("high", "low"))
         total_bio_num = len(r.results) if r.results else len(r.extracted_rows)
         items.append(
@@ -134,7 +275,8 @@ async def list_reports(
                 id=r.report_id,
                 filename=r.filename,
                 user_id=r.user_id,
-                report_type="Urinalysis (Urine)" if is_urine else "Complete Blood Count (CBC)",
+                report_type=detected_type,
+                category=category,
                 status=status_val,
                 overall_status=OverallStatus.monitor if flagged_num > 0 else OverallStatus.normal,
                 created_at=datetime.fromisoformat(r.created_at),
@@ -198,10 +340,14 @@ async def get_report(
 
     has_elevated = any(r["flag"] in ("high", "low") for r in record.results)
     overall = OverallStatus.monitor if has_elevated else OverallStatus.normal
+    detected_category = detect_report_category(record.results or record.extracted_rows)
+    category = detected_category if detected_category != "other" else record.report_category
+    detected_type = report_type_for_category(category)
 
     return ReportDetail(
         id=record.report_id,
-        report_type="Laboratory Diagnostic Report",
+        report_type=detected_type,
+        category=category,
         status=ReportStatus.confirmed if record.status == "completed" else ReportStatus.extracted,
         overall_status=overall,
         results=results_items,
@@ -257,6 +403,9 @@ async def confirm_rows(
         })
 
     record.results = processed_results
+    detected_category = detect_report_category(processed_results)
+    if detected_category != "other":
+        record.report_category = detected_category
     record.status = "completed"
     record.confirmed_at = datetime.now(timezone.utc).isoformat()
     # Delete uploaded source file now that confirmation is complete
@@ -367,7 +516,8 @@ async def delete_report(
     report_id: str,
     user: UserProfile = Depends(get_current_user),
 ):
-    success = storage.delete_report(report_id, user.id)
+    is_admin = user.role == UserRole.admin
+    success = storage.delete_report(report_id, user.id, is_admin=is_admin)
     if not success:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,

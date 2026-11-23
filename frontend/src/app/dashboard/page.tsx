@@ -1,517 +1,341 @@
 "use client";
 
-import React, { useEffect, useState, useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
+import Image from "next/image";
 import Link from "next/link";
 import { motion } from "framer-motion";
 import {
+  ArrowRight,
+  BookOpen,
   FileText,
+  History,
+  ShieldCheck,
   Upload,
-  AlertTriangle,
-  MoreVertical,
-  ChevronDown,
-  Search,
-  Filter,
-  Activity,
-  Heart,
   Droplets,
   FlaskConical,
-  ArrowUpRight,
+  Activity,
+  Heart,
+  Layers,
+  Zap,
+  Microscope,
+  HeartPulse,
+  ShieldAlert,
+  Sparkles,
 } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
 import { StatusBadge } from "@/components/StatusBadge";
 import { DisclaimerBanner } from "@/components/DisclaimerBanner";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useAuth } from "@/providers/AuthProvider";
 import { listReports } from "@/lib/api";
 import type { ReportListItem } from "@/types";
-import {
-  MiniBarChart,
-  MiniSparkline,
-  MiniBarOrange,
-  IngestionTrendChart,
-  StemLeafLollipopChart,
-  DarkNavyBarChart,
-} from "@/components/dashboard/MedicalCharts";
+import { REPORT_CATEGORIES, type ReportCategoryId } from "@/lib/report-categories";
+
+const bannerPhoto = "https://images.unsplash.com/photo-1768498950637-88d073faa491?auto=format&fit=crop&w=1800&q=85";
+
+const quickLinks = [
+  { href: "/upload", title: "Upload a report", detail: "Start a new report review.", icon: Upload },
+  { href: "/history", title: "View report history", detail: "Open saved and confirmed reports.", icon: History },
+  { href: "#how-flags-work", title: "How flags work", detail: "See how values are compared.", icon: BookOpen },
+];
+
+const CATEGORY_ICONS: Record<ReportCategoryId, typeof Activity> = {
+  auto: Sparkles,
+  blood: Droplets,
+  urine: FlaskConical,
+  metabolic: Activity,
+  lipid: Heart,
+  liver: Layers,
+  thyroid: Zap,
+  kidney: Microscope,
+  electrolytes: Activity,
+  cardiac: HeartPulse,
+  coagulation: ShieldAlert,
+};
+
+function formatDate(value: string) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "Date unavailable";
+  return new Intl.DateTimeFormat(undefined, { year: "numeric", month: "short", day: "numeric" }).format(date);
+}
 
 export default function DashboardPage() {
   const { user, token, isAdmin } = useAuth();
   const [reports, setReports] = useState<ReportListItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
-  const [tableSearch, setTableSearch] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [searchTerm, setSearchTerm] = useState("");
 
   useEffect(() => {
-    async function fetchDashboardData() {
-      if (!token) return;
-      try {
-        const res = await listReports(token, 1, isAdmin ? "all" : "my");
-        const list = res.reports || [];
-        setReports(list);
-      } catch (err) {
-        console.error("Failed to load dashboard data:", err);
-      } finally {
+    let isCurrent = true;
+
+    async function loadReports() {
+      if (!token) {
         setIsLoading(false);
+        return;
+      }
+      try {
+        const response = await listReports<{ reports?: ReportListItem[] }>(token, 1, isAdmin ? "all" : "my");
+        if (isCurrent) setReports(response.reports || []);
+      } catch (err) {
+        if (isCurrent) setError(err instanceof Error ? err.message : "Could not load your reports.");
+      } finally {
+        if (isCurrent) setIsLoading(false);
       }
     }
-    fetchDashboardData();
+
+    loadReports();
+    return () => {
+      isCurrent = false;
+    };
   }, [token, isAdmin]);
 
-  // ── Derive ALL numbers from real data ─────────────────────────────
-  const stats = useMemo(() => {
-    const totalReports = reports.length;
-    const evaluatedBiomarkers = reports.reduce(
-      (sum, r) => sum + (r.result_count || 0),
-      0
+  const totals = useMemo(() => ({
+    reports: reports.length,
+    values: reports.reduce((sum, report) => sum + (report.result_count || 0), 0),
+    outsideRange: reports.reduce((sum, report) => sum + (report.flagged_count || 0), 0),
+  }), [reports]);
+
+  const filteredReports = useMemo(() => {
+    const query = searchTerm.trim().toLowerCase();
+    if (!query) return reports;
+    return reports.filter((report) =>
+      (report.filename || report.report_type || "Laboratory report").toLowerCase().includes(query)
     );
-    const flaggedFindings = reports.reduce(
-      (sum, r) => sum + (r.flagged_count || 0),
-      0
-    );
-    const normalFindings = evaluatedBiomarkers - flaggedFindings;
+  }, [reports, searchTerm]);
 
-    const bloodReports = reports.filter((r) => {
-      const t = (r.filename || r.report_type || "").toLowerCase();
-      return t.includes("cbc") || t.includes("blood") || t.includes("hemo") || r.report_type?.toLowerCase().includes("blood");
-    }).length;
-
-    const urineReports = reports.filter((r) => {
-      const t = (r.filename || r.report_type || "").toLowerCase();
-      return t.includes("urine") || t.includes("urinalysis") || r.report_type?.toLowerCase().includes("urine");
-    }).length;
-
-    return {
-      totalReports,
-      evaluatedBiomarkers,
-      flaggedFindings,
-      normalFindings,
-      bloodReports,
-      urineReports,
-    };
-  }, [reports]);
-
-  const filteredReports = reports.filter((r) =>
-    (r.filename || r.report_type || "Diagnostic Panel")
-      .toLowerCase()
-      .includes(tableSearch.toLowerCase())
-  );
+  const firstName = user?.email?.split("@")[0] || "there";
 
   return (
     <AppShell>
-      <div className="max-w-[1360px] mx-auto space-y-6">
-        {/* ── 1. Top Header ────────────────────────────────────────── */}
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-1">
+      <div className="mx-auto max-w-[1440px] space-y-7">
+        <section className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
           <div>
-            <div className="flex items-center gap-2.5">
-              <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900">
-                Welcome back, {isAdmin ? "Administrator" : (user?.email?.split("@")[0] || "User")}
-              </h1>
-              {isAdmin ? (
-                <span className="rounded-lg bg-amber-500/10 border border-amber-300 text-amber-800 px-2.5 py-0.5 text-xs font-bold">
-                  🛡️ Admin Audit Mode
-                </span>
-              ) : (
-                <span className="rounded-lg bg-blue-50 border border-blue-200 text-blue-700 px-2.5 py-0.5 text-xs font-bold">
-                  👤 Patient Account
-                </span>
-              )}
-            </div>
-            <p className="text-xs sm:text-sm text-slate-500 font-medium mt-1">
-              {isAdmin
-                ? "Full administrative audit: tracking live reports, evaluated biomarkers, and clinical telemetry across all users."
-                : "Track, manage and review your verified blood & urine laboratory reports."}
+            <p className="text-sm font-medium text-slate-500">{isAdmin ? "Administration workspace" : "Your personal workspace"}</p>
+            <h1 className="mt-1 text-3xl font-bold tracking-tight text-navy-900 sm:text-[34px]">
+              Welcome back, {isAdmin ? "Administrator" : firstName}
+            </h1>
+            <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600">
+              Review lab report values and compare them with the ranges printed by your laboratory.
             </p>
           </div>
+          <Button asChild className="shrink-0">
+            <Link href="/upload">Upload a report <Upload aria-hidden="true" className="h-4 w-4" /></Link>
+          </Button>
+        </section>
 
-          <div className="flex items-center gap-3">
-            <Link href="/upload">
-              <Button className="bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs shadow-sm shadow-blue-500/20 px-4 py-2.5 rounded-xl">
-                <Upload className="mr-2 h-4 w-4" />
-                Upload Diagnostic Report
-              </Button>
-            </Link>
+        <motion.section
+          initial={{ opacity: 0, y: 18 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.55, ease: "easeOut" }}
+          className="relative isolate overflow-hidden rounded-[28px] bg-navy-900 shadow-card"
+        >
+          <Image src={bannerPhoto} alt="A medical professional preparing a blood sample in a clinical laboratory" fill sizes="(max-width: 1440px) 100vw, 1440px" className="object-cover" />
+          <div className="absolute inset-0 bg-gradient-to-r from-navy-950/95 via-navy-950/75 to-primary-800/50" />
+          <div className="relative z-10 max-w-2xl px-6 py-9 sm:px-10 sm:py-12 lg:px-12 lg:py-14">
+            <span className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-3 py-1.5 text-xs font-semibold text-white/90 backdrop-blur">
+              <ShieldCheck aria-hidden="true" className="h-4 w-4" /> Your report, reviewed at your pace
+            </span>
+            <h2 className="mt-5 max-w-xl text-2xl font-bold leading-tight tracking-tight text-white sm:text-3xl">
+              Your health information, made easier to understand.
+            </h2>
+            <p className="mt-3 max-w-lg text-sm leading-6 text-white/80 sm:text-base">
+              Upload a laboratory report, review its extracted values, and see each result beside the printed range.
+            </p>
+            <Button asChild variant="secondary" className="mt-6">
+              <Link href="/upload">Upload a report <ArrowRight aria-hidden="true" className="h-4 w-4" /></Link>
+            </Button>
           </div>
-        </div>
+        </motion.section>
 
-        {/* ── 2. Top 3 KPI Cards — 100% REAL DATA ──────────────────── */}
-        <div className="grid gap-5 md:grid-cols-3">
-          {/* Card 1: Total Reports */}
-          <motion.div whileHover={{ y: -2 }} transition={{ duration: 0.2 }}>
-            <Card className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs hover:shadow-md transition-shadow">
-              <div className="flex items-center justify-between mb-4">
-                <div className="flex items-center gap-2.5">
-                  <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-purple-100 text-purple-700 font-bold">
-                    <Activity className="h-4 w-4" />
-                  </div>
-                  <span className="text-xs font-bold text-slate-700">Total Reports</span>
-                </div>
-                <button className="text-slate-400 hover:text-slate-600">
-                  <MoreVertical className="h-4 w-4" />
-                </button>
-              </div>
-
-              <div className="flex items-end justify-between">
-                <div>
-                  <h3 className="text-3xl font-extrabold text-slate-900">
-                    {isLoading ? "—" : stats.totalReports.toLocaleString()}
-                  </h3>
-                  <p className="mt-2 text-[11px] text-slate-400 font-medium">
-                    {stats.totalReports === 0
-                      ? "Upload a report to get started"
-                      : "Reports analyzed to date"}
-                  </p>
-                </div>
-                <MiniBarChart />
-              </div>
-            </Card>
-          </motion.div>
-
-          {/* Card 2: Evaluated Biomarkers */}
-          <motion.div whileHover={{ y: -2 }} transition={{ duration: 0.2 }}>
-            <Card className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs hover:shadow-md transition-shadow">
-              <div className="flex items-center justify-between mb-4">
-                <div className="flex items-center gap-2.5">
-                  <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-100 text-blue-700 font-bold">
-                    <FileText className="h-4 w-4" />
-                  </div>
-                  <span className="text-xs font-bold text-slate-700">Evaluated Biomarkers</span>
-                </div>
-                <button className="text-slate-400 hover:text-slate-600">
-                  <MoreVertical className="h-4 w-4" />
-                </button>
-              </div>
-
-              <div className="flex items-end justify-between">
-                <div>
-                  <h3 className="text-3xl font-extrabold text-slate-900">
-                    {isLoading ? "—" : stats.evaluatedBiomarkers.toLocaleString()}
-                  </h3>
-                  <p className="mt-2 text-[11px] text-slate-400 font-medium">
-                    {stats.evaluatedBiomarkers === 0
-                      ? "No biomarkers evaluated yet"
-                      : `${stats.normalFindings} normal · ${stats.flaggedFindings} flagged`}
-                  </p>
-                </div>
-                <MiniSparkline />
-              </div>
-            </Card>
-          </motion.div>
-
-          {/* Card 3: Flagged Findings */}
-          <motion.div whileHover={{ y: -2 }} transition={{ duration: 0.2 }}>
-            <Card className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs hover:shadow-md transition-shadow">
-              <div className="flex items-center justify-between mb-4">
-                <div className="flex items-center gap-2.5">
-                  <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-red-100 text-red-600 font-bold">
-                    <AlertTriangle className="h-4 w-4" />
-                  </div>
-                  <span className="text-xs font-bold text-slate-700">Flagged Findings</span>
-                </div>
-                <button className="text-slate-400 hover:text-slate-600">
-                  <MoreVertical className="h-4 w-4" />
-                </button>
-              </div>
-
-              <div className="flex items-end justify-between">
-                <div>
-                  <h3 className="text-3xl font-extrabold text-slate-900">
-                    {isLoading ? "—" : stats.flaggedFindings.toLocaleString()}
-                  </h3>
-                  <p className="mt-2 text-[11px] text-slate-400 font-medium">
-                    {stats.flaggedFindings === 0
-                      ? "No out-of-range markers detected"
-                      : "Biomarkers outside reference range"}
-                  </p>
-                </div>
-                <MiniBarOrange />
-              </div>
-            </Card>
-          </motion.div>
-        </div>
-
-        {/* ── 3. Middle Section: Statistics + Specimen Cards ────────── */}
-        <div className="grid gap-6 lg:grid-cols-12">
-          {/* Left: Biomarker Ingestion Statistics (8 cols) */}
-          <div className="lg:col-span-8">
-            <Card className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-xs h-full flex flex-col justify-between">
-              <div>
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-6">
-                  <div className="flex items-center gap-2.5">
-                    <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-orange-100 text-orange-600 font-bold">
-                      <Activity className="h-4 w-4" />
-                    </div>
-                    <span className="text-sm font-extrabold text-slate-900">
-                      Biomarker Ingestion Statistics
-                    </span>
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    <button className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50 shadow-2xs">
-                      <span>All time</span>
-                      <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
-                    </button>
-                  </div>
-                </div>
-
-                {/* Sub Metrics — REAL DATA */}
-                <div className="flex items-center gap-10 mb-6">
-                  <div>
-                    <span className="text-xs text-slate-400 font-medium">Total Processed</span>
-                    <div className="flex items-baseline gap-2 mt-0.5">
-                      <span className="text-2xl font-extrabold text-slate-900">
-                        {isLoading ? "—" : stats.evaluatedBiomarkers.toLocaleString()}
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="h-9 w-px bg-slate-200" />
-
-                  <div>
-                    <span className="text-xs text-slate-400 font-medium">Within Reference Range</span>
-                    <div className="flex items-baseline gap-2 mt-0.5">
-                      <span className="text-2xl font-extrabold text-slate-900">
-                        {isLoading ? "—" : stats.normalFindings.toLocaleString()}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* Trend Chart */}
-              {stats.totalReports === 0 && !isLoading ? (
-                <div className="flex flex-col items-center justify-center py-12 text-center">
-                  <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-blue-50 text-blue-600 mb-3">
-                    <FileText className="h-6 w-6" />
-                  </div>
-                  <p className="text-xs text-slate-500 max-w-xs">
-                    No biomarker data yet — upload a report to view live statistics.
-                  </p>
-                </div>
-              ) : (
-                <div className="pt-2">
-                  <IngestionTrendChart />
-                </div>
-              )}
-            </Card>
+        <section aria-labelledby="start-report-heading" className="space-y-4">
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+            <div>
+              <p className="text-xs font-bold uppercase tracking-[.14em] text-primary-700">Organized by panel</p>
+              <h2 id="start-report-heading" className="mt-1 text-xl font-bold tracking-tight text-navy-900">What would you like to review?</h2>
+              <p className="mt-1 text-sm text-slate-500">Choose a section first. Your saved reports stay grouped by confirmed test type.</p>
+            </div>
+            <Link href="/history" className="text-sm font-semibold text-primary-700 hover:text-primary-900">Browse report history <ArrowRight aria-hidden="true" className="ml-1 inline h-4 w-4" /></Link>
           </div>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
+            {REPORT_CATEGORIES.map((category, index) => {
+              const CategoryIcon = CATEGORY_ICONS[category.id];
+              return (
+                <motion.div
+                  key={category.id}
+                  initial={{ opacity: 0, y: 14 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ delay: index * 0.035, duration: 0.4, ease: "easeOut" }}
+                  whileHover={{ y: -4, scale: 1.015 }}
+                  whileTap={{ scale: 0.99 }}
+                >
+                  <Link
+                    href={`/upload?type=${category.id}`}
+                    className="group flex h-full min-h-[158px] flex-col rounded-2xl border border-slate-200 bg-white p-4 shadow-card transition-colors hover:border-primary-200 focus-visible:outline-primary-700"
+                  >
+                    <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary-50 text-primary-700 transition-colors group-hover:bg-primary-700 group-hover:text-white"><CategoryIcon aria-hidden="true" className="h-5 w-5" /></span>
+                    <span className="mt-4 block text-sm font-semibold text-navy-900">{category.label}</span>
+                    <span className="mt-1 block text-xs leading-5 text-slate-500">{category.detail}</span>
+                    <span className="mt-auto inline-flex items-center gap-1 pt-3 text-xs font-semibold text-primary-700">Start review <ArrowRight aria-hidden="true" className="h-3.5 w-3.5 transition-transform group-hover:translate-x-1" /></span>
+                  </Link>
+                </motion.div>
+              );
+            })}
+          </div>
+        </section>
 
-          {/* Right: Two Specimen Cards (4 cols) */}
-          <div className="lg:col-span-4 space-y-6">
-            {/* Blood / Hematology Card */}
-            <motion.div whileHover={{ y: -2 }} transition={{ duration: 0.2 }}>
-              <Card className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs">
-                <div className="flex items-center justify-between mb-3">
-                  <div className="flex items-center gap-2.5">
-                    <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-red-100 text-red-600 font-bold">
-                      <Droplets className="h-4 w-4" />
-                    </div>
-                    <span className="text-xs font-extrabold text-slate-900">
-                      Hematology &amp; Blood Reports
-                    </span>
-                  </div>
-                  <button className="text-slate-400 hover:text-slate-600">
-                    <MoreVertical className="h-4 w-4" />
-                  </button>
-                </div>
-
-                <div className="flex items-center justify-between mt-2">
+        <section aria-label="Report summary" className="grid gap-4 sm:grid-cols-3">
+          {[
+            { label: isAdmin ? "Reports in workspace" : "Your reports", value: totals.reports, detail: "Saved report records", icon: FileText, tone: "primary" },
+            { label: "Values reviewed", value: totals.values, detail: "Values in your reports", icon: Activity, tone: "primary" },
+            { label: "Outside printed range", value: totals.outsideRange, detail: "Worth discussing with your doctor", icon: ShieldAlert, tone: "coral" },
+          ].map((stat) => (
+            <motion.div
+              key={stat.label}
+              initial={{ opacity: 0, y: 14 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ delay: 0.12, duration: 0.45, ease: "easeOut" }}
+              whileHover={{ y: -3 }}
+            >
+              <Card className="h-full p-5 sm:p-6">
+                <div className="flex items-start justify-between gap-4">
                   <div>
-                    <div className="flex items-baseline gap-1.5">
-                      <span className="text-2xl font-extrabold text-slate-900">
-                        {isLoading ? "—" : stats.bloodReports.toLocaleString()}
-                      </span>
-                    </div>
-                    <span className="text-[11px] text-slate-400">
-                      {stats.bloodReports === 0 ? "No blood reports yet" : "Blood specimens analyzed"}
-                    </span>
+                    <p className="text-sm font-medium text-slate-600">{stat.label}</p>
+                    {isLoading ? (
+                      <Skeleton className="mt-3 h-9 w-20" />
+                    ) : (
+                      <p className={`mt-2 font-mono text-3xl font-bold tracking-tight tabular-nums ${stat.tone === "coral" ? "text-coral-700" : "text-navy-900"}`}>{stat.value.toLocaleString()}</p>
+                    )}
+                    <p className="mt-2 text-xs text-slate-500">{stat.detail}</p>
                   </div>
-
-                  <div className="w-40">
-                    <StemLeafLollipopChart />
-                  </div>
+                  <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl ${stat.tone === "coral" ? "bg-coral-50 text-coral-700" : "bg-primary-50 text-primary-700"}`}>
+                    <stat.icon aria-hidden="true" className="h-5 w-5" />
+                  </span>
                 </div>
               </Card>
             </motion.div>
+          ))}
+        </section>
 
-            {/* Urinalysis & Kidney Panel Card */}
-            <motion.div whileHover={{ y: -2 }} transition={{ duration: 0.2 }}>
-              <div
-                className="rounded-2xl p-5 shadow-md relative overflow-hidden"
-                style={{
-                  backgroundColor: "#131b2e",
-                  backgroundImage: "radial-gradient(#273552 1px, transparent 1px)",
-                  backgroundSize: "16px 16px",
-                }}
-              >
-                <div className="flex items-center justify-between mb-3">
-                  <div className="flex items-center gap-2.5">
-                    <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-white/10 text-white font-bold backdrop-blur-xs">
-                      <FlaskConical className="h-4 w-4 text-amber-400" />
-                    </div>
-                    <span className="text-xs font-bold text-white tracking-wide">
-                      Urinalysis &amp; Kidney Panel
-                    </span>
-                  </div>
-                  <button className="text-slate-400 hover:text-white">
-                    <MoreVertical className="h-4 w-4" />
-                  </button>
-                </div>
-
-                <div className="flex items-end justify-between mt-3">
-                  <div className="w-1/2">
-                    <DarkNavyBarChart />
-                  </div>
-
-                  <div className="text-right">
-                    <h4 className="text-2xl font-extrabold text-white">
-                      {isLoading ? "—" : stats.urineReports.toLocaleString()}
-                    </h4>
-                    <p className="text-[10px] text-slate-400">
-                      {stats.urineReports === 0 ? "No urine reports yet" : "Urine specimens analyzed"}
-                    </p>
-                  </div>
-                </div>
-              </div>
-            </motion.div>
-          </div>
-        </div>
-
-        {/* ── 4. Recent Diagnostic Reports Table ───────────────────── */}
-        <Card className="rounded-2xl border border-slate-200/80 bg-white shadow-xs overflow-hidden">
-          <div className="p-6 flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-100">
-            <div className="flex items-center gap-3">
-              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-rose-100 text-rose-600 font-bold">
-                <Heart className="h-4 w-4" />
-              </div>
+        <section className="grid gap-6 xl:grid-cols-[1.35fr_.65fr]">
+          <Card className="overflow-hidden">
+            <div className="flex flex-col gap-3 border-b border-slate-200 p-5 sm:flex-row sm:items-center sm:justify-between sm:px-6">
               <div>
-                <h3 className="text-base font-extrabold text-slate-900">
-                  Recent Diagnostic Reports
-                </h3>
-                <p className="text-xs text-slate-500 font-medium">
-                  Keep track of your laboratory findings and verified clinical bounds.
-                </p>
+                <h2 className="text-lg font-bold text-navy-900">Recent reports</h2>
+                <p className="mt-1 text-sm text-slate-500">Your latest saved report activity.</p>
               </div>
-            </div>
-
-            <div className="flex items-center gap-3">
-              <div className="relative">
-                <Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-                <input
-                  type="text"
-                  value={tableSearch}
-                  onChange={(e) => setTableSearch(e.target.value)}
-                  placeholder="Search report..."
-                  className="h-9 w-56 rounded-xl border border-slate-200 bg-slate-50 pl-8 pr-3 text-xs text-slate-700 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-blue-500"
+              <div className="flex gap-2">
+                <Input
+                  aria-label="Search recent reports"
+                  value={searchTerm}
+                  onChange={(event) => setSearchTerm(event.target.value)}
+                  placeholder="Search reports"
+                  className="h-10 w-full sm:w-52"
                 />
-              </div>
-
-              <Link href="/history">
-                <Button variant="outline" size="sm" className="h-9 rounded-xl border-slate-200 text-xs font-bold text-slate-700 hover:bg-slate-50 gap-1.5">
-                  <Filter className="h-3.5 w-3.5 text-slate-500" />
-                  <span>Filters</span>
+                <Button asChild variant="outline" size="sm" className="shrink-0">
+                  <Link href="/history">View all</Link>
                 </Button>
-              </Link>
+              </div>
             </div>
-          </div>
 
-          <div className="overflow-x-auto">
+            {error && <p role="alert" className="m-5 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">{error}</p>}
+
             {isLoading ? (
-              <div className="p-6 space-y-3">
-                <Skeleton className="h-10 w-full rounded-xl" />
-                <Skeleton className="h-10 w-full rounded-xl" />
-                <Skeleton className="h-10 w-full rounded-xl" />
+              <div className="space-y-3 p-5 sm:p-6" aria-label="Loading reports">
+                <Skeleton className="h-12 w-full" />
+                <Skeleton className="h-12 w-full" />
+                <Skeleton className="h-12 w-full" />
               </div>
             ) : filteredReports.length === 0 ? (
-              <div className="py-16 text-center">
-                <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-blue-50 text-blue-600 mb-3">
-                  <FileText className="h-6 w-6" />
-                </div>
-                <h4 className="text-sm font-bold text-slate-900">No reports on record</h4>
-                <p className="text-xs text-slate-500 mt-1 max-w-sm mx-auto">
-                  Upload a PDF or image scan of a diagnostic report to populate clinical telemetry.
+              <div className="px-6 py-12 text-center">
+                <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-primary-50 text-primary-700">
+                  <FileText aria-hidden="true" className="h-6 w-6" />
+                </span>
+                <h3 className="mt-4 text-base font-semibold text-slate-900">
+                  {searchTerm ? "No matching reports" : "Your report history is ready when you are"}
+                </h3>
+                <p className="mx-auto mt-2 max-w-sm text-sm leading-6 text-slate-500">
+                  {searchTerm ? "Try a different search term." : "Upload a report to review its extracted values and printed ranges."}
                 </p>
-                <Link href="/upload" className="inline-block mt-4">
-                  <Button size="sm" className="bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-xl">
-                    <Upload className="mr-1.5 h-3.5 w-3.5" /> Upload Test
-                  </Button>
-                </Link>
+                {!searchTerm && <Button asChild className="mt-5"><Link href="/upload">Upload a report <ArrowRight aria-hidden="true" className="h-4 w-4" /></Link></Button>}
               </div>
             ) : (
-              <table className="w-full text-left text-xs">
-                <thead className="bg-[#f8fafc] text-slate-500 font-bold uppercase tracking-wider text-[10px] border-b border-slate-100">
-                  <tr>
-                    <th className="py-3.5 px-6">Serial Number ↓</th>
-                    <th className="py-3.5 px-4">Date</th>
-                    <th className="py-3.5 px-4">Report Name</th>
-                    <th className="py-3.5 px-4">Specimen Category</th>
-                    <th className="py-3.5 px-4">Status</th>
-                    <th className="py-3.5 px-6 text-right">Action</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {filteredReports.slice(0, 5).map((r, idx) => {
-                    const title = (r.filename || r.report_type || "Diagnostic Panel").toLowerCase();
-                    const isUrine = title.includes("urine") || title.includes("urinalysis");
-                    const isBlood = title.includes("cbc") || title.includes("blood") || title.includes("hemo");
-                    const isLipid = title.includes("lipid") || title.includes("cholesterol");
-
-                    return (
-                      <tr key={r.id} className="hover:bg-slate-50/80 transition-colors">
-                        <td className="py-3.5 px-6 font-mono font-bold text-slate-800">
-                          #REP-00{idx + 1}
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[640px] text-left text-sm">
+                  <thead className="bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-500">
+                    <tr>
+                      <th scope="col" className="px-6 py-3">Report</th>
+                      <th scope="col" className="px-4 py-3">Date</th>
+                      <th scope="col" className="px-4 py-3">Values</th>
+                      <th scope="col" className="px-4 py-3">Status</th>
+                      <th scope="col" className="px-6 py-3"><span className="sr-only">Action</span></th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {filteredReports.slice(0, 6).map((report) => (
+                      <tr key={report.id} className="hover:bg-slate-50/70">
+                        <td className="px-6 py-4">
+                          <p className="font-semibold text-slate-900">{report.filename || report.report_type || "Laboratory report"}</p>
+                          <p className="mt-1 text-xs text-slate-500">{report.report_type}</p>
                         </td>
-                        <td className="py-3.5 px-4 text-slate-500 font-medium">
-                          {new Date(r.created_at).toLocaleDateString()}
-                        </td>
-                        <td className="py-3.5 px-4">
-                          <div className="flex items-center gap-2.5">
-                            <div className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${
-                              isUrine
-                                ? "bg-amber-100 text-amber-700"
-                                : isBlood
-                                ? "bg-red-100 text-red-600"
-                                : isLipid
-                                ? "bg-rose-100 text-rose-600"
-                                : "bg-blue-100 text-blue-600"
-                            }`}>
-                              {isUrine ? (
-                                <FlaskConical className="h-3.5 w-3.5" />
-                              ) : isBlood ? (
-                                <Droplets className="h-3.5 w-3.5" />
-                              ) : (
-                                <FileText className="h-3.5 w-3.5" />
-                              )}
-                            </div>
-                            <span className="font-bold text-slate-900">
-                              {r.filename || r.report_type || "Diagnostic Panel"}
-                            </span>
-                          </div>
-                        </td>
-                        <td className="py-3.5 px-4">
-                          <span className="inline-flex items-center rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-600 capitalize">
-                            {isUrine ? "🧪 Urinalysis" : isBlood ? "🩸 Hematology (CBC)" : isLipid ? "🫀 Lipid Profile" : "🩺 General Lab"}
-                          </span>
-                        </td>
-                        <td className="py-3.5 px-4">
-                          <StatusBadge status={r.overall_status || "normal"} />
-                        </td>
-                        <td className="py-3.5 px-6 text-right">
-                          <Link href="/history">
-                            <Button variant="ghost" size="sm" className="h-8 text-xs font-bold text-blue-600 hover:text-blue-700 hover:bg-blue-50 rounded-lg">
-                              Inspect <ArrowUpRight className="ml-1 h-3.5 w-3.5" />
-                            </Button>
-                          </Link>
+                        <td className="whitespace-nowrap px-4 py-4 text-slate-600">{formatDate(report.created_at)}</td>
+                        <td className="px-4 py-4 font-mono tabular-nums text-slate-700">{report.result_count ?? "—"}</td>
+                        <td className="px-4 py-4"><StatusBadge status={report.overall_status} /></td>
+                        <td className="px-6 py-4 text-right">
+                          <Button asChild variant="ghost" size="sm"><Link href="/history" aria-label={"Open report history for " + (report.filename || report.report_type)}><ArrowRight aria-hidden="true" className="h-4 w-4" /></Link></Button>
                         </td>
                       </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             )}
-          </div>
-        </Card>
+          </Card>
 
-        {/* Clinical Disclaimer */}
+          <div className="space-y-6">
+            <Card className="p-5 sm:p-6">
+              <h2 className="text-lg font-bold text-navy-900">Quick links</h2>
+              <div className="mt-4 space-y-2">
+                {quickLinks.map((item) => (
+                  <Link key={item.title} href={item.href} className="group flex items-start gap-3 rounded-xl border border-transparent p-3 hover:border-slate-200 hover:bg-slate-50">
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary-50 text-primary-700"><item.icon aria-hidden="true" className="h-5 w-5" /></span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-sm font-semibold text-slate-800">{item.title}</span>
+                      <span className="mt-1 block text-xs leading-5 text-slate-500">{item.detail}</span>
+                    </span>
+                    <ArrowRight aria-hidden="true" className="mt-1 h-4 w-4 shrink-0 text-slate-400 transition-transform group-hover:translate-x-0.5 group-hover:text-primary-700" />
+                  </Link>
+                ))}
+              </div>
+            </Card>
+
+            <Card className="p-5 sm:p-6">
+              <div className="flex items-center gap-3">
+                <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary-50 text-primary-700"><ShieldCheck aria-hidden="true" className="h-5 w-5" /></span>
+                <div><h2 className="text-base font-bold text-navy-900">Account</h2><p className="text-xs text-slate-500">Your signed-in profile</p></div>
+              </div>
+              <dl className="mt-5 space-y-3 border-t border-slate-100 pt-4 text-sm">
+                <div className="flex flex-col gap-1"><dt className="text-xs text-slate-500">Email</dt><dd className="break-all font-medium text-slate-800">{user?.email}</dd></div>
+                <div className="flex items-center justify-between gap-2"><dt className="text-xs text-slate-500">Role</dt><dd className="rounded-full bg-primary-50 px-2.5 py-1 text-xs font-semibold capitalize text-primary-800">{user?.role || "user"}</dd></div>
+              </dl>
+              <Button asChild variant="outline" size="sm" className="mt-4 w-full"><Link href="/profile">Profile &amp; settings</Link></Button>
+            </Card>
+          </div>
+        </section>
+
+        <section id="how-flags-work" className="grid gap-4 md:grid-cols-3">
+          <div className="md:col-span-3">
+            <h2 className="text-lg font-bold text-navy-900">How range flags work</h2>
+            <p className="mt-1 text-sm text-slate-600">Flags compare a confirmed value with the reference range printed on the report.</p>
+          </div>
+          <Card className="p-5"><StatusBadge status="normal" /><p className="mt-3 text-sm leading-6 text-slate-600">The value is within the printed range.</p></Card>
+          <Card className="p-5"><StatusBadge status="low" /><p className="mt-3 text-sm leading-6 text-slate-600">The value is below the printed range.</p></Card>
+          <Card className="p-5"><StatusBadge status="high" /><p className="mt-3 text-sm leading-6 text-slate-600">The value is above the printed range.</p></Card>
+        </section>
+
         <DisclaimerBanner />
       </div>
     </AppShell>

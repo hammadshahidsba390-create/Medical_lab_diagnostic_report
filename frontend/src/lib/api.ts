@@ -1,4 +1,5 @@
 import { API_URL } from './supabase';
+import type { ReportDetail, ReportListResponse } from '@/types';
 
 async function apiFetch<T>(
   path: string,
@@ -20,8 +21,8 @@ async function apiFetch<T>(
       ...options,
       headers,
     });
-  } catch (err: any) {
-    throw new Error("Unable to connect to the LabReport AI API server. Please ensure the backend is running on port 8000.");
+  } catch {
+    throw new Error("Unable to connect to the MedReport Interpreter API server. Please ensure the backend is running on port 8001.");
   }
 
   if (!response.ok) {
@@ -46,11 +47,17 @@ export interface AuthResponse {
   user: AuthUser;
 }
 
+export interface AuthConfig {
+  signup_email_verification_required: boolean;
+}
+
+export async function getAuthConfig(): Promise<AuthConfig> {
+  return apiFetch<AuthConfig>('/api/v1/auth/config');
+}
+
 export interface SendCodeResponse {
   message: string;
   email: string;
-  email_delivered: boolean;
-  demo_code?: string;
   expires_in_seconds: number;
 }
 
@@ -61,13 +68,6 @@ export async function sendVerificationCode(email: string): Promise<SendCodeRespo
   });
 }
 
-export async function verifyCode(email: string, code: string, role: 'user' | 'admin' = 'user'): Promise<AuthResponse> {
-  return apiFetch<AuthResponse>('/api/v1/auth/verify-code', {
-    method: 'POST',
-    body: JSON.stringify({ email, code, role }),
-  });
-}
-
 export async function loginUser(email: string, password: string): Promise<AuthResponse> {
   return apiFetch<AuthResponse>('/api/v1/auth/login', {
     method: 'POST',
@@ -75,15 +75,56 @@ export async function loginUser(email: string, password: string): Promise<AuthRe
   });
 }
 
-export async function registerUser(email: string, password: string, role: 'user' | 'admin' = 'user'): Promise<AuthResponse> {
+export interface PasswordResetResponse {
+  message: string;
+  expires_in_seconds: number;
+}
+
+export async function requestPasswordReset(email: string): Promise<PasswordResetResponse> {
+  return apiFetch<PasswordResetResponse>('/api/v1/auth/forgot-password', {
+    method: 'POST',
+    body: JSON.stringify({ email }),
+  });
+}
+
+export async function resetPassword(email: string, code: string, newPassword: string): Promise<{ message: string }> {
+  return apiFetch<{ message: string }>('/api/v1/auth/reset-password', {
+    method: 'POST',
+    body: JSON.stringify({ email, code, new_password: newPassword }),
+  });
+}
+
+export async function registerUser(
+  email: string,
+  password: string,
+  otpCode?: string,
+  role: 'user' | 'admin' = 'user'
+): Promise<AuthResponse> {
+  const body: { email: string; password: string; role: 'user' | 'admin'; otp_code?: string } = {
+    email,
+    password,
+    role,
+  };
+  if (otpCode) body.otp_code = otpCode;
   return apiFetch<AuthResponse>('/api/v1/auth/register', {
     method: 'POST',
-    body: JSON.stringify({ email, password, role }),
+    body: JSON.stringify(body),
   });
 }
 
 export async function getCurrentUser(token: string): Promise<{ user: AuthUser }> {
   return apiFetch<{ user: AuthUser }>('/api/v1/me', {}, token);
+}
+
+export async function syncClerkUser(
+  clerkId: string,
+  email: string,
+  name?: string
+): Promise<AuthResponse> {
+  return apiFetch<AuthResponse>('/api/v1/auth/clerk-sync', {
+    method: 'POST',
+    body: JSON.stringify({ clerk_id: clerkId, email, name }),
+  });
 }
 
 // ── Analyze (public) ──────────────────────────────────────────────────────────
@@ -137,9 +178,10 @@ export interface UploadResponse {
   message: string;
 }
 
-export async function uploadReport(file: File, token: string): Promise<UploadResponse> {
+export async function uploadReport(file: File, token: string, category = 'blood'): Promise<UploadResponse> {
   const form = new FormData();
   form.append('file', file);
+  form.append('category', category);
 
   const response = await fetch(`${API_URL}/api/v1/reports`, {
     method: 'POST',
@@ -156,7 +198,7 @@ export async function uploadReport(file: File, token: string): Promise<UploadRes
   return response.json();
 }
 
-export async function confirmReportRows<T = any>(
+export async function confirmReportRows<T = ReportDetail>(
   reportId: string,
   rows: ExtractedReportRow[],
   token: string
@@ -167,34 +209,85 @@ export async function confirmReportRows<T = any>(
   }, token);
 }
 
-export async function explainReport<T = any>(reportId: string, token: string): Promise<T> {
+export async function explainReport<T = ReportDetail>(reportId: string, token: string): Promise<T> {
   return apiFetch<T>(`/api/v1/reports/${reportId}/explain`, {
     method: 'POST',
   }, token);
 }
 
-export async function getReport<T = any>(reportId: string, token: string): Promise<T> {
+export async function getReport<T = ReportDetail>(reportId: string, token: string): Promise<T> {
   return apiFetch<T>(`/api/v1/reports/${reportId}`, {}, token);
 }
 
-export async function listReports<T = any>(token: string, page = 1, scope: 'my' | 'all' = 'my'): Promise<T> {
+export async function listReports<T = ReportListResponse>(token: string, page = 1, scope: 'my' | 'all' = 'my'): Promise<T> {
   return apiFetch<T>(`/api/v1/reports?page=${page}&scope=${scope}`, {}, token);
 }
 
-export async function deleteReport<T = any>(reportId: string, token: string): Promise<T> {
+export async function deleteReport<T = unknown>(reportId: string, token: string): Promise<T> {
   return apiFetch<T>(`/api/v1/reports/${reportId}`, { method: 'DELETE' }, token);
 }
 
-export async function getChecklist<T = any>(reportId: string, token: string): Promise<T> {
+export async function getChecklist<T = unknown>(reportId: string, token: string): Promise<T> {
   return apiFetch<T>(`/api/v1/reports/${reportId}/checklist`, {}, token);
 }
 
-export async function getAdminStats<T = any>(token: string): Promise<T> {
+export async function getAdminStats<T = unknown>(token: string): Promise<T> {
   return apiFetch<T>('/api/v1/admin/stats', {}, token);
 }
 
-export async function getAdminFeedback<T = any>(token: string): Promise<T> {
+export async function getAdminFeedback<T = unknown>(token: string): Promise<T> {
   return apiFetch<T>('/api/v1/admin/feedback', {}, token);
+}
+
+export interface BiomarkerItem {
+  id: string;
+  name: string;
+  category: string;
+  unit?: string;
+  description?: string;
+  source_url?: string;
+  aliases: string[];
+}
+
+export async function getAdminBiomarkers(token: string): Promise<{ biomarkers: BiomarkerItem[]; total: number }> {
+  return apiFetch<{ biomarkers: BiomarkerItem[]; total: number }>('/api/v1/admin/biomarkers', {}, token);
+}
+
+export async function createBiomarker(
+  data: {
+    name: string;
+    category: string;
+    unit?: string;
+    description?: string;
+    source_url?: string;
+    aliases?: string[];
+  },
+  token: string
+): Promise<{ message: string; biomarker: BiomarkerItem }> {
+  return apiFetch<{ message: string; biomarker: BiomarkerItem }>('/api/v1/admin/biomarkers', {
+    method: 'POST',
+    body: JSON.stringify(data),
+  }, token);
+}
+
+export async function deleteBiomarker(
+  biomarkerId: string,
+  token: string
+): Promise<{ message: string; biomarker_id: string }> {
+  return apiFetch<{ message: string; biomarker_id: string }>(`/api/v1/admin/biomarkers/${biomarkerId}`, {
+    method: 'DELETE',
+  }, token);
+}
+
+export interface DynamicCategoryItem {
+  id: string;
+  category: string;
+  label: string;
+  icon: string;
+}
+
+export async function getReportCategories(): Promise<{ categories: DynamicCategoryItem[] }> {
+  return apiFetch<{ categories: DynamicCategoryItem[] }>('/api/v1/categories');
 }
 
 export async function submitFeedback(category: string, message: string, token: string) {

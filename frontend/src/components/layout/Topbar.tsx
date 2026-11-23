@@ -1,6 +1,7 @@
 "use client";
 
-import React from "react";
+import Link from "next/link";
+import { Menu, LogOut, ShieldCheck, UserRound } from "lucide-react";
 import { useAuth } from "@/providers/AuthProvider";
 import { Button } from "@/components/ui/button";
 import {
@@ -11,97 +12,76 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Bell, Search, User, LogOut, Shield } from "lucide-react";
-import Link from "next/link";
 
-export function Topbar() {
+interface TopbarProps {
+  onMenuClick: () => void;
+  menuOpen: boolean;
+}
+
+export function Topbar({ onMenuClick, menuOpen }: TopbarProps) {
   const { user, isAdmin, logout } = useAuth();
+  const initial = user?.email?.charAt(0).toUpperCase() || "U";
 
   return (
-    <header className="sticky top-0 z-30 flex h-16 items-center justify-between border-b border-slate-200 bg-white px-6">
-      {/* Left — Search */}
-      <div className="flex items-center gap-4">
-        <div className="relative">
-          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-          <input
-            type="text"
-            placeholder="Search reports or biomarkers..."
-            className="h-9 w-64 rounded-xl border border-slate-200 bg-slate-50 pl-9 pr-3 text-xs text-slate-700 placeholder:text-slate-400 focus:border-blue-500 focus:bg-white focus:outline-none focus:ring-1 focus:ring-blue-500 transition-colors"
-          />
+    <header className="sticky top-0 z-30 flex h-[76px] shrink-0 items-center justify-between border-b border-slate-200/80 bg-white/90 px-4 backdrop-blur-xl sm:px-6 lg:px-8">
+      <div className="flex items-center gap-3">
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          aria-label="Open navigation menu"
+          aria-controls="app-sidebar"
+          aria-expanded={menuOpen}
+          onClick={onMenuClick}
+          className="md:hidden"
+        >
+          <Menu aria-hidden="true" className="h-5 w-5" />
+        </Button>
+        <div className="hidden items-center gap-2 rounded-full border border-primary-100 bg-primary-50 px-3 py-1.5 text-xs font-semibold text-primary-800 sm:inline-flex">
+          <ShieldCheck aria-hidden="true" className="h-4 w-4" />
+          Clinical workspace
         </div>
       </div>
 
-      {/* Right — Role Badge & Profile */}
-      <div className="flex items-center gap-3">
-        {/* Role Badge Indicator */}
-        {isAdmin ? (
-          <span className="hidden sm:inline-flex items-center gap-1.5 rounded-lg bg-amber-500/10 border border-amber-300 px-2.5 py-1 text-xs font-bold text-amber-800">
-            <Shield className="h-3.5 w-3.5 text-amber-600" />
-            <span>Administrator</span>
-          </span>
-        ) : (
-          <span className="hidden sm:inline-flex items-center gap-1.5 rounded-lg bg-blue-50 border border-blue-200 px-2.5 py-1 text-xs font-bold text-blue-700">
-            <User className="h-3.5 w-3.5 text-blue-600" />
-            <span>Patient Portal</span>
-          </span>
-        )}
-
-        {/* Notifications */}
-        <Button variant="ghost" size="icon" className="relative text-slate-500 hover:text-slate-700 rounded-xl">
-          <Bell className="h-4 w-4" />
-        </Button>
-
-        {/* Profile Dropdown */}
+      <div className="flex items-center gap-2 sm:gap-3">
+        <span className="hidden rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 sm:inline-flex">
+          {isAdmin ? "Administrator" : "Patient portal"}
+        </span>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <button className="flex items-center gap-2.5 rounded-xl p-1.5 hover:bg-slate-100 transition-colors cursor-pointer border border-slate-200/60">
-              <div className={`flex h-8 w-8 items-center justify-center rounded-lg text-xs font-bold uppercase text-white ${
-                isAdmin ? "bg-amber-600" : "bg-blue-600"
-              }`}>
-                {user?.email?.charAt(0) || (isAdmin ? "A" : "U")}
-              </div>
-              <div className="hidden text-left md:block pr-1">
-                <p className="text-xs font-bold text-slate-900">{user?.email || "Account"}</p>
-                <p className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider">
-                  {isAdmin ? "System Administrator" : "Patient Account"}
-                </p>
-              </div>
+            <button
+              type="button"
+              aria-label="Open account menu"
+              className="flex max-w-[220px] items-center gap-2 rounded-xl border border-slate-200 bg-white p-1.5 text-left shadow-sm hover:bg-slate-50 sm:gap-3 sm:pr-3"
+            >
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary-100 text-sm font-bold text-primary-900">{initial}</span>
+              <span className="hidden min-w-0 sm:block">
+                <span className="block truncate text-xs font-semibold text-slate-800">{user?.email || "Account"}</span>
+                <span className="mt-0.5 block text-[10px] text-slate-500">{isAdmin ? "Administrator account" : "Personal account"}</span>
+              </span>
             </button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-60 rounded-xl">
-            <DropdownMenuLabel className="text-xs">
-              <span className="font-bold text-slate-900 block">{user?.email}</span>
-              <span className={`text-[10px] font-semibold uppercase ${isAdmin ? "text-amber-600" : "text-blue-600"}`}>
-                {isAdmin ? "Administrator Role" : "Standard Patient Role"}
-              </span>
+          <DropdownMenuContent align="end" className="w-64 rounded-xl">
+            <DropdownMenuLabel className="font-normal">
+              <span className="block truncate text-sm font-semibold text-slate-900">{user?.email}</span>
+              <span className="mt-1 block text-xs text-slate-500">{isAdmin ? "Administrator" : "Patient account"}</span>
             </DropdownMenuLabel>
             <DropdownMenuSeparator />
-
             {isAdmin && (
-              <>
-                <DropdownMenuItem asChild>
-                  <Link href="/admin" className="flex items-center gap-2 cursor-pointer text-xs font-bold text-amber-800">
-                    <Shield className="h-3.5 w-3.5 text-amber-600" />
-                    Admin Telemetry & Audits
-                  </Link>
-                </DropdownMenuItem>
-                <DropdownMenuSeparator />
-              </>
+              <DropdownMenuItem asChild>
+                <Link href="/admin" className="flex cursor-pointer items-center gap-2">
+                  <ShieldCheck aria-hidden="true" className="h-4 w-4" /> Admin dashboard
+                </Link>
+              </DropdownMenuItem>
             )}
-
             <DropdownMenuItem asChild>
-              <Link href="/profile" className="flex items-center gap-2 cursor-pointer text-xs font-medium">
-                <User className="h-3.5 w-3.5 text-slate-500" />
-                Profile & Settings
+              <Link href="/profile" className="flex cursor-pointer items-center gap-2">
+                <UserRound aria-hidden="true" className="h-4 w-4" /> Profile &amp; settings
               </Link>
             </DropdownMenuItem>
             <DropdownMenuSeparator />
-            <DropdownMenuItem
-              onClick={logout}
-              className="text-red-600 focus:text-red-600 focus:bg-red-50 cursor-pointer text-xs font-bold"
-            >
-              <LogOut className="mr-2 h-3.5 w-3.5" />
-              Sign Out
+            <DropdownMenuItem onClick={logout} className="cursor-pointer font-medium text-red-700 focus:bg-red-50 focus:text-red-800">
+              <LogOut aria-hidden="true" className="mr-2 h-4 w-4" /> Sign out
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>

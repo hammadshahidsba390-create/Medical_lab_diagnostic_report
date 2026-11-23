@@ -1,7 +1,6 @@
 
 "use client";
 
-import React, { useState } from "react";
 import { motion } from "framer-motion";
 
 // ── 1. Top KPI Mini-Bar Chart (Matches ProvoHeal Card 1) ──
@@ -30,7 +29,7 @@ export function MiniSparkline() {
         <motion.path
           d="M 0 30 Q 15 35 25 22 T 50 15 T 75 28 T 100 8"
           fill="none"
-          stroke="#3b82f6"
+          stroke="#16867e"
           strokeWidth="2.5"
           strokeLinecap="round"
           initial={{ pathLength: 0 }}
@@ -88,12 +87,12 @@ export function IngestionTrendChart() {
       <svg className="w-full h-44 overflow-visible" viewBox="0 0 560 180" preserveAspectRatio="none">
         <defs>
           <linearGradient id="areaGradient" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#3b82f6" stopOpacity="0.15" />
-            <stop offset="100%" stopColor="#3b82f6" stopOpacity="0" />
+            <stop offset="0%" stopColor="#16867e" stopOpacity="0.16" />
+            <stop offset="100%" stopColor="#16867e" stopOpacity="0" />
           </linearGradient>
           <linearGradient id="highlightBand" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#dbeafe" stopOpacity="0.8" />
-            <stop offset="100%" stopColor="#dbeafe" stopOpacity="0.1" />
+            <stop offset="0%" stopColor="#d8f0eb" stopOpacity="0.9" />
+            <stop offset="100%" stopColor="#d8f0eb" stopOpacity="0.1" />
           </linearGradient>
         </defs>
 
@@ -113,7 +112,7 @@ export function IngestionTrendChart() {
         <motion.path
           d={pathData}
           fill="none"
-          stroke="#3b82f6"
+          stroke="#16867e"
           strokeWidth="2.5"
           strokeLinecap="round"
           strokeLinejoin="round"
@@ -129,8 +128,8 @@ export function IngestionTrendChart() {
               cx={p.x}
               cy={p.y}
               r={p.active ? 4.5 : 3}
-              fill={p.active ? "#2563eb" : "#ffffff"}
-              stroke="#2563eb"
+              fill={p.active ? "#116d68" : "#ffffff"}
+              stroke="#116d68"
               strokeWidth="2"
               className="cursor-pointer transition-transform hover:scale-150"
             />

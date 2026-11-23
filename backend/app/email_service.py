@@ -15,8 +15,15 @@ from app.config import settings
 logger = logging.getLogger(__name__)
 
 
-def _build_otp_html(code: str, email: str) -> str:
+def _build_otp_html(code: str, email: str, purpose: str = "signup") -> str:
     """Generates a branded HTML email template for OTP verification."""
+    is_password_reset = purpose == "password_reset"
+    title = "Reset your password" if is_password_reset else "Verify your email"
+    instruction = (
+        "Enter this 6-digit code to choose a new password for your MedReport Interpreter account."
+        if is_password_reset
+        else "Enter this 6-digit code to verify your email and finish creating your account."
+    )
     return f"""
     <!DOCTYPE html>
     <html>
@@ -30,7 +37,7 @@ def _build_otp_html(code: str, email: str) -> str:
             <div style="background:linear-gradient(135deg,#6366f1 0%,#8b5cf6 50%,#06b6d4 100%);padding:32px 24px;text-align:center;">
                 <div style="font-size:36px;margin-bottom:8px;">🧪</div>
                 <h1 style="margin:0;color:#ffffff;font-size:24px;font-weight:800;letter-spacing:-0.5px;">
-                    LabReport<span style="color:#22d3ee;">AI</span>
+                    MedReport <span style="color:#22d3ee;">Interpreter</span>
                 </h1>
                 <p style="margin:4px 0 0;color:rgba(255,255,255,0.85);font-size:13px;font-weight:600;">
                     Clinical Intelligence Platform
@@ -40,10 +47,10 @@ def _build_otp_html(code: str, email: str) -> str:
             <!-- Body -->
             <div style="padding:32px 28px;">
                 <h2 style="color:#e2e8f0;font-size:18px;font-weight:700;margin:0 0 12px;">
-                    Your Verification Code
+                    {title}
                 </h2>
                 <p style="color:#94a3b8;font-size:14px;line-height:1.6;margin:0 0 24px;">
-                    Enter this 6-digit code to verify your identity and access your clinical workspace.
+                    {instruction}
                 </p>
                 
                 <!-- Code Box -->
@@ -64,7 +71,7 @@ def _build_otp_html(code: str, email: str) -> str:
             <!-- Footer -->
             <div style="padding:16px 28px;border-top:1px solid rgba(99,102,241,0.15);text-align:center;">
                 <p style="color:#475569;font-size:11px;margin:0;">
-                    LabReport AI — Educational medical report analysis tool.
+                    MedReport Interpreter — Educational medical report analysis tool.
                     <br>Not a substitute for professional medical advice.
                 </p>
             </div>
@@ -74,7 +81,7 @@ def _build_otp_html(code: str, email: str) -> str:
     """
 
 
-def send_verification_email(to_email: str, code: str) -> bool:
+def send_verification_email(to_email: str, code: str, purpose: str = "signup") -> bool:
     """
     Sends a verification code email via Resend API.
     Returns True if email was successfully delivered, False if fallback to console.
@@ -82,19 +89,17 @@ def send_verification_email(to_email: str, code: str) -> bool:
     api_key = settings.resend_api_key
 
     if not api_key or api_key.startswith("re_placeholder"):
-        logger.warning(
-            f"[EMAIL] No Resend API key configured. Code for {to_email}: {code}"
-        )
+        logger.warning("[EMAIL] No Resend API key configured; verification email was not sent")
         return False
 
     try:
         resend.api_key = api_key
 
         params: resend.Emails.SendParams = {
-            "from": "LabReport AI <onboarding@resend.dev>",
+            "from": "MedReport Interpreter <onboarding@resend.dev>",
             "to": [to_email],
-            "subject": f"Your LabReport AI verification code: {code}",
-            "html": _build_otp_html(code, to_email),
+            "subject": "Your MedReport Interpreter password reset code" if purpose == "password_reset" else "Verify your MedReport Interpreter email",
+            "html": _build_otp_html(code, to_email, purpose),
         }
 
         result = resend.Emails.send(params)

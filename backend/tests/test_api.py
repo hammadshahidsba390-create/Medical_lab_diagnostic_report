@@ -9,6 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
+from app.routers import auth as auth_router
 
 client = TestClient(app)
 
@@ -19,7 +20,7 @@ class TestHealthCheck:
         assert response.status_code == 200
         data = response.json()
         assert data["status"] == "ok"
-        assert data["service"] == "labreport-ai-api"
+        assert data["service"] == "medreport-interpreter-api"
 
 
 class TestAnalyzeEndpoint:
@@ -123,32 +124,95 @@ class TestAnalyzeEndpoint:
         assert data["results"][0]["flag"] == "normal"
 
 
-class TestClerkOtpFlow:
-    """Test Clerk-style OTP verification code endpoints."""
+class TestSignupAndPasswordResetCodes:
+    """Local signup is password-only; production signup and reset use email codes."""
 
-    def test_send_and_verify_code_flow(self):
-        email = "clerktest@labreport.ai"
-        # 1. Send code
-        res_send = client.post("/api/v1/auth/send-code", json={"email": email})
-        assert res_send.status_code == 200
-        send_data = res_send.json()
-        assert "demo_code" in send_data
-        assert len(send_data["demo_code"]) == 6
-        code = send_data["demo_code"]
+    def test_local_signup_and_login_use_email_and_password_only(self, monkeypatch):
+        monkeypatch.setattr(auth_router, "_is_production", lambda: False)
+        email = "local-signup@labreport.ai"
 
-        # 2. Verify with invalid code fails
-        res_bad = client.post("/api/v1/auth/verify-code", json={"email": email, "code": "000000"})
-        assert res_bad.status_code == 400
+        config = client.get("/api/v1/auth/config")
+        assert config.status_code == 200
+        assert config.json()["signup_email_verification_required"] is False
 
-        # 3. Verify with correct code succeeds and returns access_token & profile
-        res_ok = client.post("/api/v1/auth/verify-code", json={"email": email, "code": code})
-        assert res_ok.status_code == 200
-        auth_data = res_ok.json()
-        assert "access_token" in auth_data
-        assert auth_data["user"]["email"] == email
+        registration = client.post("/api/v1/auth/register", json={
+            "email": email,
+            "password": "Local1234!",
+        })
+        assert registration.status_code == 201
+        assert client.post("/api/v1/auth/login", json={
+            "email": email,
+            "password": "Local1234!",
+        }).status_code == 200
 
-    def test_universal_demo_code(self):
-        res = client.post("/api/v1/auth/verify-code", json={"email": "demotest@labreport.ai", "code": "123456"})
-        assert res.status_code == 200
-        assert "access_token" in res.json()
+        # Local mode must not generate or expose signup codes.
+        assert client.post("/api/v1/auth/send-code", json={"email": email}).status_code == 404
+
+    def test_signup_code_cannot_be_used_as_a_login(self):
+        email = "signup-code-not-login@labreport.ai"
+        response = client.post("/api/v1/auth/send-code", json={"email": email})
+        assert response.status_code == 200
+        assert "demo_code" not in response.json()
+        code = auth_router._OTP_STORE[email]["code"]
+        assert len(code) == 6
+
+        # The old passwordless endpoint is removed; code verification cannot issue a session.
+        assert client.post("/api/v1/auth/verify-code", json={"email": email, "code": code}).status_code == 404
+
+    def test_password_reset_is_single_use_and_updates_the_password(self):
+        email = "reset-flow@labreport.ai"
+        client.post("/api/v1/auth/send-code", json={"email": email})
+        signup_code = auth_router._OTP_STORE[email]["code"]
+        registered = client.post("/api/v1/auth/register", json={
+            "email": email,
+            "password": "Original123!",
+            "otp_code": signup_code,
+        })
+        assert registered.status_code == 201
+
+        reset_request = client.post("/api/v1/auth/forgot-password", json={"email": email})
+        assert reset_request.status_code == 200
+        reset_code = auth_router._OTP_STORE[email]["code"]
+        assert len(reset_code) == 6
+
+        reset = client.post("/api/v1/auth/reset-password", json={
+            "email": email,
+            "code": reset_code,
+            "new_password": "Updated123!",
+        })
+        assert reset.status_code == 200
+
+        assert client.post("/api/v1/auth/reset-password", json={
+            "email": email,
+            "code": reset_code,
+            "new_password": "Another123!",
+        }).status_code == 400
+        assert client.post("/api/v1/auth/login", json={
+            "email": email,
+            "password": "Original123!",
+        }).status_code == 401
+        assert client.post("/api/v1/auth/login", json={
+            "email": email,
+            "password": "Updated123!",
+        }).status_code == 200
+
+    def test_unknown_reset_email_has_generic_response(self):
+        response = client.post("/api/v1/auth/forgot-password", json={
+            "email": "no-account@example.test",
+        })
+        assert response.status_code == 200
+        assert "demo_code" not in response.json()
+        assert "If an account exists" in response.json()["message"]
+
+    def test_render_requires_a_live_email_provider(self, monkeypatch):
+        monkeypatch.setenv("RENDER", "true")
+        monkeypatch.setattr(auth_router, "send_verification_email", lambda *_args, **_kwargs: False)
+        email = "render-no-provider@labreport.ai"
+        response = client.post("/api/v1/auth/send-code", json={"email": email})
+        assert response.status_code == 503
+        assert response.json()["detail"]["code"] == "EMAIL_UNAVAILABLE"
+        assert "demo_code" not in response.json()
+
+        passwordless_login = client.post("/api/v1/auth/verify-code", json={"email": email, "code": "123456"})
+        assert passwordless_login.status_code == 404
 

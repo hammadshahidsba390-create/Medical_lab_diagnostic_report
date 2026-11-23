@@ -1,20 +1,16 @@
 "use client";
 
-import React, { useEffect, useState, Suspense } from "react";
+import React, { useCallback, useEffect, useState, Suspense } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
   History,
   Search,
-  Filter,
   FileText,
   Trash2,
   Eye,
-  Calendar,
   AlertTriangle,
   Sparkles,
-  Stethoscope,
-  X,
   MessageSquare,
   CheckCircle2,
   RefreshCw,
@@ -27,14 +23,12 @@ import {
   Microscope,
   Zap,
   Dna,
-  HelpCircle,
-  Info
 } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
 import { StatusBadge } from "@/components/StatusBadge";
 import { DisclaimerBanner } from "@/components/DisclaimerBanner";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -48,28 +42,53 @@ import {
 } from "@/components/ui/dialog";
 import { useAuth } from "@/providers/AuthProvider";
 import { listReports, getReport, deleteReport, submitFeedback } from "@/lib/api";
-import type { ReportListItem, ReportDetail } from "@/types";
+import type { ReportListItem, ReportDetail, ReportListResponse } from "@/types";
+import { REPORT_CATEGORIES, isReportCategoryId, type ReportCategoryId } from "@/lib/report-categories";
 
-type HistoryCategory =
-  | "all"
-  | "blood"
-  | "urine"
-  | "metabolic"
-  | "lipid"
-  | "liver"
-  | "thyroid"
-  | "kidney"
-  | "electrolytes";
+type HistoryCategory = "all" | ReportCategoryId | string;
 
-const getExplanationText = (exp: any): string => {
+const HISTORY_CATEGORY_ICONS: Record<ReportCategoryId, typeof Activity> = {
+  auto: Sparkles,
+  blood: Droplets,
+  urine: FlaskConical,
+  metabolic: Activity,
+  lipid: Heart,
+  liver: Layers,
+  thyroid: Zap,
+  kidney: Microscope,
+  electrolytes: Dna,
+  cardiac: Heart,
+  coagulation: Activity,
+};
+
+function getReportHistoryCategory(report: ReportListItem): string {
+  if (isReportCategoryId(report.category)) return report.category;
+
+  const text = `${report.report_type || ""} ${report.filename || ""}`.toLowerCase();
+  if (text.includes("urine") || text.includes("urinalysis")) return "urine";
+  if (text.includes("lipid") || text.includes("cholesterol") || text.includes("triglyceride")) return "lipid";
+  if (text.includes("liver") || text.includes("lft")) return "liver";
+  if (text.includes("thyroid") || text.includes("tsh")) return "thyroid";
+  if (text.includes("cardiac") || text.includes("troponin") || text.includes("bnp")) return "cardiac";
+  if (text.includes("coagulation") || text.includes("d-dimer")) return "coagulation";
+  if (text.includes("electrolyte")) return "electrolytes";
+  if (text.includes("kidney") || text.includes("renal")) return "kidney";
+  if (text.includes("metabolic") || text.includes("glucose") || text.includes("hba1c")) return "metabolic";
+  if (text.includes("blood") || text.includes("cbc") || text.includes("hemoglobin")) return "blood";
+  return "other";
+}
+
+const getExplanationText = (exp?: unknown): string => {
   if (!exp) return "";
   if (typeof exp === "string") return exp;
-  if (typeof exp === "object" && exp.text) return exp.text;
+  if (typeof exp === "object" && exp !== null && "text" in exp) {
+    return String((exp as { text?: unknown }).text || "");
+  }
   return "";
 };
 
 function HistoryContent() {
-  const { token, isAdmin, user } = useAuth();
+  const { token, isAdmin } = useAuth();
   const searchParams = useSearchParams();
   const tabParam = (searchParams.get("tab") as HistoryCategory) || "all";
 
@@ -83,6 +102,8 @@ function HistoryContent() {
   useEffect(() => {
     const tab = searchParams.get("tab") as HistoryCategory;
     if (tab) {
+      // Keep the selected category in sync with navigations that change the query string.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setCategoryTab(tab);
     }
   }, [searchParams]);
@@ -94,6 +115,7 @@ function HistoryContent() {
 
   // Delete modal
   const [reportToDelete, setReportToDelete] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
 
   // Feedback modal
@@ -102,29 +124,31 @@ function HistoryContent() {
   const [isFeedbackOpen, setIsFeedbackOpen] = useState(false);
   const [feedbackSent, setFeedbackSent] = useState(false);
 
-  const fetchReports = async () => {
+  const fetchReports = useCallback(async () => {
     if (!token) return;
     setIsLoading(true);
     try {
-      const res = await listReports(token, 1, isAdmin ? scope : "my");
+      const res = await listReports<ReportListResponse>(token, 1, isAdmin ? scope : "my");
       setReports(res.reports || []);
     } catch (err) {
       console.error("Failed to load reports:", err);
     } finally {
       setIsLoading(false);
     }
-  };
+  }, [token, isAdmin, scope]);
 
   useEffect(() => {
+    // Reports are loaded from the API when the active account or scope changes.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     fetchReports();
-  }, [token, scope]);
+  }, [fetchReports]);
 
   const handleOpenDetail = async (id: string) => {
     if (!token) return;
     setIsDetailOpen(true);
     setIsDetailLoading(true);
     try {
-      const data = await getReport(id, token);
+      const data = await getReport<ReportDetail>(id, token);
       setSelectedReport(data);
     } catch (err) {
       console.error("Could not fetch report details:", err);
@@ -136,6 +160,7 @@ function HistoryContent() {
   const handleDelete = async () => {
     if (!token || !reportToDelete) return;
     setIsDeleting(true);
+    setDeleteError(null);
     try {
       await deleteReport(reportToDelete, token);
       setReports(reports.filter((r) => r.id !== reportToDelete));
@@ -145,6 +170,7 @@ function HistoryContent() {
       }
     } catch (err) {
       console.error("Failed to delete report:", err);
+      setDeleteError(err instanceof Error ? err.message : "Failed to delete report. Please try again.");
     } finally {
       setIsDeleting(false);
     }
@@ -178,7 +204,7 @@ function HistoryContent() {
     }
     if (lower.includes("cbc") || lower.includes("blood") || lower.includes("hemo")) {
       return (
-        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-red-100 text-red-800 border border-red-200">
+        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary-100 text-primary-800 border border-primary-200">
           <Droplets className="h-4 w-4" />
         </div>
       );
@@ -227,28 +253,16 @@ function HistoryContent() {
 
   // Filtered reports
   const filteredReports = reports.filter((report) => {
-    const title = (report.filename || report.report_type || "Diagnostic Panel").toLowerCase();
-    const matchesSearch = title.includes(searchTerm.toLowerCase());
+    const fileName = (report.filename || "").toLowerCase();
+    const repType = (report.report_type || "").toLowerCase();
+    const combined = `${fileName} ${repType}`;
+    const matchesSearch = combined.includes(searchTerm.toLowerCase());
     const matchesStatus = statusFilter === "all" || report.overall_status === statusFilter;
 
-    let matchesCategory = true;
-    if (categoryTab === "blood") {
-      matchesCategory = title.includes("cbc") || title.includes("blood") || title.includes("hemo");
-    } else if (categoryTab === "urine") {
-      matchesCategory = title.includes("urine") || title.includes("urinalysis");
-    } else if (categoryTab === "metabolic") {
-      matchesCategory = title.includes("metabolic") || title.includes("glucose") || title.includes("cmp") || title.includes("hba1c");
-    } else if (categoryTab === "lipid") {
-      matchesCategory = title.includes("lipid") || title.includes("cholesterol") || title.includes("triglyceride");
-    } else if (categoryTab === "liver") {
-      matchesCategory = title.includes("liver") || title.includes("lft") || title.includes("sgpt") || title.includes("sgot") || title.includes("bilirubin") || title.includes("alt") || title.includes("ast");
-    } else if (categoryTab === "thyroid") {
-      matchesCategory = title.includes("thyroid") || title.includes("tsh") || title.includes("t3") || title.includes("t4");
-    } else if (categoryTab === "kidney") {
-      matchesCategory = title.includes("kidney") || title.includes("renal") || title.includes("creatinine") || title.includes("bun") || title.includes("egfr");
-    } else if (categoryTab === "electrolytes") {
-      matchesCategory = title.includes("electrolyte") || title.includes("sodium") || title.includes("potassium") || title.includes("chloride");
-    }
+    const matchesCategory = categoryTab === "all"
+      || (isReportCategoryId(categoryTab)
+        ? getReportHistoryCategory(report) === categoryTab
+        : repType.includes(categoryTab.replace("-", " ").toLowerCase()) || combined.includes(categoryTab.replace("-", " ").toLowerCase()));
 
     return matchesSearch && matchesStatus && matchesCategory;
   });
@@ -268,7 +282,7 @@ function HistoryContent() {
               </Badge>
             </div>
             <p className="text-xs text-slate-600 mt-0.5">
-              Review, filter, and inspect previously evaluated Blood, Urine, and Organ diagnostic reports
+              Review, filter, and inspect your saved blood, urine, and organ panel reports
             </p>
           </div>
 
@@ -277,21 +291,19 @@ function HistoryContent() {
               <div className="flex items-center rounded-lg border border-slate-300 bg-white p-1 text-xs">
                 <button
                   onClick={() => setScope("all")}
-                  className={`px-3 py-1 font-bold rounded-md transition-colors ${
-                    scope === "all"
-                      ? "bg-blue-600 text-white"
-                      : "text-slate-600 hover:text-slate-900"
-                  }`}
+                  className={`px-3 py-1 font-bold rounded-md transition-colors ${scope === "all"
+                    ? "bg-blue-600 text-white"
+                    : "text-slate-600 hover:text-slate-900"
+                    }`}
                 >
                   All Patient Reports
                 </button>
                 <button
                   onClick={() => setScope("my")}
-                  className={`px-3 py-1 font-bold rounded-md transition-colors ${
-                    scope === "my"
-                      ? "bg-blue-600 text-white"
-                      : "text-slate-600 hover:text-slate-900"
-                  }`}
+                  className={`px-3 py-1 font-bold rounded-md transition-colors ${scope === "my"
+                    ? "bg-blue-600 text-white"
+                    : "text-slate-600 hover:text-slate-900"
+                    }`}
                 >
                   My Reports Only
                 </button>
@@ -309,115 +321,43 @@ function HistoryContent() {
           </div>
         </div>
 
-        {/* ── SEPARATE REPORT CATEGORY FILTER TABS ────────────────────── */}
-        <div className="flex flex-wrap items-center gap-2 pb-1 border-b border-slate-200">
-          <button
-            onClick={() => setCategoryTab("all")}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
-              categoryTab === "all"
-                ? "bg-slate-900 text-white shadow-xs"
-                : "bg-white border border-slate-300 text-slate-700 hover:bg-slate-50"
-            }`}
-          >
-            All Reports ({reports.length})
-          </button>
-
-          <button
-            onClick={() => setCategoryTab("blood")}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
-              categoryTab === "blood"
-                ? "bg-red-600 text-white shadow-xs"
-                : "bg-white border border-slate-300 text-slate-700 hover:bg-red-50"
-            }`}
-          >
-            <Droplets className="h-3.5 w-3.5" />
-            <span>Blood Reports (CBC)</span>
-          </button>
-
-          <button
-            onClick={() => setCategoryTab("urine")}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
-              categoryTab === "urine"
-                ? "bg-amber-600 text-white shadow-xs"
-                : "bg-white border border-slate-300 text-slate-700 hover:bg-amber-50"
-            }`}
-          >
-            <FlaskConical className="h-3.5 w-3.5" />
-            <span>Urine Reports</span>
-          </button>
-
-          <button
-            onClick={() => setCategoryTab("lipid")}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
-              categoryTab === "lipid"
-                ? "bg-rose-600 text-white shadow-xs"
-                : "bg-white border border-slate-300 text-slate-700 hover:bg-rose-50"
-            }`}
-          >
-            <Heart className="h-3.5 w-3.5" />
-            <span>Lipid Profiles</span>
-          </button>
-
-          <button
-            onClick={() => setCategoryTab("metabolic")}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
-              categoryTab === "metabolic"
-                ? "bg-emerald-700 text-white shadow-xs"
-                : "bg-white border border-slate-300 text-slate-700 hover:bg-emerald-50"
-            }`}
-          >
-            <Activity className="h-3.5 w-3.5" />
-            <span>Metabolic (CMP)</span>
-          </button>
-
-          <button
-            onClick={() => setCategoryTab("liver")}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
-              categoryTab === "liver"
-                ? "bg-orange-600 text-white shadow-xs"
-                : "bg-white border border-slate-300 text-slate-700 hover:bg-orange-50"
-            }`}
-          >
-            <Microscope className="h-3.5 w-3.5" />
-            <span>Liver (LFT)</span>
-          </button>
-
-          <button
-            onClick={() => setCategoryTab("thyroid")}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
-              categoryTab === "thyroid"
-                ? "bg-violet-600 text-white shadow-xs"
-                : "bg-white border border-slate-300 text-slate-700 hover:bg-violet-50"
-            }`}
-          >
-            <Zap className="h-3.5 w-3.5" />
-            <span>Thyroid</span>
-          </button>
-
-          <button
-            onClick={() => setCategoryTab("kidney")}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
-              categoryTab === "kidney"
-                ? "bg-sky-600 text-white shadow-xs"
-                : "bg-white border border-slate-300 text-slate-700 hover:bg-sky-50"
-            }`}
-          >
-            <Layers className="h-3.5 w-3.5" />
-            <span>Kidney (Renal)</span>
-          </button>
-
-          <button
-            onClick={() => setCategoryTab("electrolytes")}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
-              categoryTab === "electrolytes"
-                ? "bg-teal-600 text-white shadow-xs"
-                : "bg-white border border-slate-300 text-slate-700 hover:bg-teal-50"
-            }`}
-          >
-            <Dna className="h-3.5 w-3.5" />
-            <span>Electrolytes</span>
-          </button>
-        </div>
+        <section aria-label="Filter report history by panel" className="space-y-3">
+          <div>
+            <h2 className="text-sm font-semibold text-navy-900">Report sections</h2>
+            <p className="mt-1 text-xs text-slate-500">Choose a panel to see matching saved reports.</p>
+          </div>
+          <div className="grid grid-cols-1 gap-2 min-[360px]:grid-cols-2 sm:grid-cols-3 xl:grid-cols-5">
+            {[
+              { id: "all", label: "All reports", icon: History },
+              ...REPORT_CATEGORIES.map((category) => ({
+                id: category.id,
+                label: category.label,
+                icon: HISTORY_CATEGORY_ICONS[category.id],
+              })),
+            ].map((filter) => {
+              const FilterIcon = filter.icon;
+              const isSelected = categoryTab === filter.id;
+              const count = filter.id === "all"
+                ? reports.length
+                : reports.filter((report) => getReportHistoryCategory(report) === filter.id).length;
+              return (
+                <button
+                  key={filter.id}
+                  type="button"
+                  aria-pressed={isSelected}
+                  onClick={() => setCategoryTab(filter.id)}
+                  className={`flex min-h-[64px] items-center justify-between gap-3 rounded-xl border px-3 py-3 text-left transition-all duration-200 hover:-translate-y-0.5 hover:shadow-card ${isSelected ? "border-primary-500 bg-primary-50 text-primary-900 ring-2 ring-primary-500/15" : "border-slate-200 bg-white text-slate-700 hover:border-primary-200"}`}
+                >
+                  <span className="flex min-w-0 items-center gap-2.5">
+                    <FilterIcon aria-hidden="true" className={`h-4 w-4 shrink-0 ${isSelected ? "text-primary-700" : "text-slate-500"}`} />
+                    <span className="min-w-0 whitespace-normal text-xs font-semibold leading-tight">{filter.label}</span>
+                  </span>
+                  <span className={`rounded-full px-2 py-0.5 text-[11px] font-bold tabular-nums ${isSelected ? "bg-primary-700 text-white" : "bg-slate-100 text-slate-600"}`}>{count}</span>
+                </button>
+              );
+            })}
+          </div>
+        </section>
 
         {/* Filters & Search Controls */}
         <div className="flex flex-col sm:flex-row items-center gap-3">
@@ -552,8 +492,8 @@ function HistoryContent() {
 
         {/* ── REPORT DETAIL MODAL (EASY TO UNDERSTAND EXPLANATIONS) ─────────────────────────────────────── */}
         <Dialog open={isDetailOpen} onOpenChange={setIsDetailOpen}>
-          <DialogContent className="max-w-3xl max-h-[85vh] overflow-y-auto">
-            <DialogHeader>
+          <DialogContent className="max-w-3xl max-h-[85vh] overflow-y-auto printable-dialog">
+            <DialogHeader className="no-print">
               <DialogTitle className="flex items-center justify-between text-base">
                 <span className="font-bold text-slate-900">Diagnostic Report Details</span>
                 {selectedReport && (
@@ -564,6 +504,22 @@ function HistoryContent() {
                 Deterministic biomarker values and plain-English educational translations
               </DialogDescription>
             </DialogHeader>
+
+            {/* Print-only clean clinical header */}
+            {selectedReport && (
+              <div className="hidden print:block pb-3 mb-3 border-b-2 border-slate-900">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <h1 className="text-xl font-extrabold text-slate-950">MedReport AI</h1>
+                    <p className="text-xs text-slate-600 font-semibold">Clinical Laboratory Diagnostic Summary</p>
+                  </div>
+                  <div className="text-right text-xs text-slate-700">
+                    <p className="font-bold capitalize text-slate-900">{selectedReport.report_type || "Diagnostic Panel"}</p>
+                    <p>Report Date: {new Date(selectedReport.created_at).toLocaleDateString()}</p>
+                  </div>
+                </div>
+              </div>
+            )}
 
             {isDetailLoading ? (
               <div className="py-12 space-y-3">
@@ -594,6 +550,36 @@ function HistoryContent() {
                     </span>
                   </div>
                 </div>
+
+                {/* Executive Clinical Summary */}
+                {selectedReport.results && (
+                  <div className="rounded-xl border border-blue-200 bg-blue-50/60 p-3.5 text-xs space-y-2">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-1.5 font-bold text-blue-950">
+                        <Activity className="h-4 w-4 text-blue-700" />
+                        <span>Automated Specimen & Panel Summary</span>
+                      </div>
+                      <Badge variant="outline" className="bg-white border-blue-300 text-blue-800 text-[10px] font-bold">
+                        {selectedReport.report_type?.toLowerCase().includes("urine") ? "🧪 Specimen: Urine" : "🩸 Specimen: Blood"}
+                      </Badge>
+                    </div>
+                    <div className="text-slate-700 leading-relaxed font-medium">
+                      This report was automatically identified as <strong className="text-slate-900">{selectedReport.report_type}</strong> based on extracted test biomarkers.
+                      Out of <strong className="text-slate-900">{selectedReport.results.length}</strong> evaluated biomarkers,{" "}
+                      <strong className="text-emerald-700">
+                        {selectedReport.results.filter((r) => r.flag === "normal").length}
+                      </strong>{" "}
+                      are within the printed reference range, and{" "}
+                      <strong className="text-amber-800">
+                        {selectedReport.results.filter((r) => r.flag === "high" || r.flag === "low").length}
+                      </strong>{" "}
+                      fall outside the printed bounds.
+                    </div>
+                    <div className="text-[11px] text-slate-500 pt-1 border-t border-blue-200/60">
+                      Educational summary for clinical consultation. Discuss any out-of-range findings with your doctor.
+                    </div>
+                  </div>
+                )}
 
                 {/* Biomarkers Table */}
                 <div className="rounded-xl border border-slate-300 overflow-hidden">
@@ -634,14 +620,29 @@ function HistoryContent() {
                       <Sparkles className="h-4 w-4 text-blue-600" />
                       <span>Plain-English Educational Explanations (Easy to Understand)</span>
                     </div>
-                    <div className="space-y-2.5 max-h-60 overflow-y-auto pr-1">
+                    <div className="space-y-2.5 max-h-72 overflow-y-auto pr-1 print:max-h-none print:overflow-visible">
                       {selectedReport.results
                         ?.filter((r) => getExplanationText(r.explanation))
+                        .sort((a, b) => {
+                          const aFlagged = a.flag === "high" || a.flag === "low" ? 0 : 1;
+                          const bFlagged = b.flag === "high" || b.flag === "low" ? 0 : 1;
+                          return aFlagged - bFlagged;
+                        })
                         .map((res, idx) => (
-                          <div key={idx} className="rounded-lg border border-slate-300 bg-slate-50 p-3.5 text-xs space-y-1.5 shadow-2xs">
+                          <div
+                            key={idx}
+                            className={`rounded-lg border p-3.5 text-xs space-y-1.5 break-inside-avoid ${
+                              res.flag === "high" || res.flag === "low"
+                                ? "border-amber-300 bg-amber-50/70"
+                                : "border-slate-300 bg-slate-50"
+                            }`}
+                          >
                             <div className="flex items-center justify-between">
-                              <span className="font-bold text-slate-900">
+                              <span className="font-bold text-slate-900 flex items-center gap-2">
                                 {res.canonical_name || res.raw_name}
+                                <span className="font-mono text-slate-500 font-normal">
+                                  ({res.value_text || res.value_num} {res.unit})
+                                </span>
                               </span>
                               <StatusBadge status={res.flag} />
                             </div>
@@ -653,18 +654,36 @@ function HistoryContent() {
                     </div>
                   </div>
                 )}
+
+                {/* Print-only educational disclaimer */}
+                <div className="hidden print:block pt-4 mt-6 border-t border-slate-300 text-[10px] text-slate-500 text-center leading-relaxed">
+                  Medical Notice: This educational summary is generated to assist personal review and consultation with your doctor. It does not replace professional medical evaluation. Please review all test results with your healthcare provider.
+                </div>
               </div>
             ) : null}
 
-            <DialogFooter className="flex items-center justify-between sm:justify-between pt-2 border-t border-slate-200">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => window.print()}
-                className="text-xs border-slate-300 font-semibold"
-              >
-                <Printer className="mr-1.5 h-3.5 w-3.5" /> Print Report
-              </Button>
+            <DialogFooter className="flex items-center justify-between sm:justify-between pt-2 border-t border-slate-200 no-print">
+              <div className="flex items-center gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => window.print()}
+                  className="text-xs border-slate-300 font-semibold"
+                >
+                  <Printer className="mr-1.5 h-3.5 w-3.5" /> Print Report
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    setIsDetailOpen(false);
+                    setIsFeedbackOpen(true);
+                  }}
+                  className="text-xs text-slate-600 hover:text-slate-900"
+                >
+                  <MessageSquare className="mr-1.5 h-3.5 w-3.5" /> Feedback
+                </Button>
+              </div>
               <Button
                 variant="secondary"
                 size="sm"
@@ -689,6 +708,12 @@ function HistoryContent() {
                 Are you sure you want to permanently delete this report record? This action cannot be undone.
               </DialogDescription>
             </DialogHeader>
+
+            {deleteError && (
+              <div role="alert" className="mt-2 rounded-lg border border-red-200 bg-red-50 p-2.5 text-xs text-red-700">
+                {deleteError}
+              </div>
+            )}
 
             <DialogFooter className="mt-4 gap-2">
               <Button

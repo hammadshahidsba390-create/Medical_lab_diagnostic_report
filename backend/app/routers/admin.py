@@ -5,6 +5,10 @@ Protected by admin role guard. Enforces privacy boundary (no raw health values e
 
 from __future__ import annotations
 
+import json
+import logging
+from datetime import datetime, timezone
+from pathlib import Path
 from typing import List, Dict, Any
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel
@@ -14,10 +18,36 @@ from app.auth import require_admin, get_current_user
 from app.normalizer import get_all_biomarkers
 from app.storage import storage
 
+logger = logging.getLogger(__name__)
+
 router = APIRouter(prefix="/admin")
 
-# Feedback in-memory log
-_FEEDBACK_ITEMS: List[Dict[str, Any]] = []
+# Feedback local file persistence + in-memory store
+_FEEDBACK_FILE = Path(__file__).parent.parent / "data" / "feedback.json"
+
+
+def _load_local_feedback() -> List[Dict[str, Any]]:
+    try:
+        if _FEEDBACK_FILE.exists():
+            with open(_FEEDBACK_FILE, "r", encoding="utf-8") as f:
+                data = json.load(f)
+                if isinstance(data, list):
+                    return data
+    except Exception as e:
+        logger.debug(f"[FEEDBACK] Local file read error: {e}")
+    return []
+
+
+def _save_feedback_locally(items: List[Dict[str, Any]]):
+    try:
+        _FEEDBACK_FILE.parent.mkdir(parents=True, exist_ok=True)
+        with open(_FEEDBACK_FILE, "w", encoding="utf-8") as f:
+            json.dump(items[:100], f, indent=2)
+    except Exception as e:
+        logger.debug(f"[FEEDBACK] Local file write error: {e}")
+
+
+_FEEDBACK_ITEMS: List[Dict[str, Any]] = _load_local_feedback()
 
 
 class FeedbackSubmit(BaseModel):
@@ -50,7 +80,39 @@ async def get_stats(user: UserProfile = Depends(require_admin)) -> AdminStats:
     description="Admin can review user feedback submissions.",
 )
 async def get_feedback(user: UserProfile = Depends(require_admin)):
-    return {"feedback": _FEEDBACK_ITEMS, "total": len(_FEEDBACK_ITEMS)}
+    items: List[Dict[str, Any]] = []
+    supabase_ok = False
+    try:
+        from app.database import get_supabase
+        sb = get_supabase()
+        res = sb.table("feedback").select("*").order("created_at", desc=True).execute()
+        if res.data:
+            items = list(res.data)
+            supabase_ok = True
+    except Exception as exc:
+        logger.debug(f"[FEEDBACK] Supabase read fallback: {exc}")
+
+    # Only merge local items when Supabase is unavailable
+    # When Supabase works, it is the single source of truth (local is just a write-ahead backup)
+    if not supabase_ok:
+        items = list(_FEEDBACK_ITEMS)
+    else:
+        # Deduplicate: build content fingerprints from Supabase items
+        seen_fingerprints = set()
+        seen_ids = set()
+        for item in items:
+            fp = (item.get("category", ""), item.get("message", ""))
+            seen_fingerprints.add(fp)
+            if item.get("id"):
+                seen_ids.add(str(item["id"]))
+        # Only add local items that are genuinely missing from Supabase
+        for item in _FEEDBACK_ITEMS:
+            item_id = str(item.get("id", ""))
+            fp = (item.get("category", ""), item.get("message", ""))
+            if item_id not in seen_ids and fp not in seen_fingerprints:
+                items.append(item)
+
+    return {"feedback": items, "total": len(items)}
 
 
 @router.post(
@@ -59,13 +121,44 @@ async def get_feedback(user: UserProfile = Depends(require_admin)):
     status_code=status.HTTP_201_CREATED,
 )
 async def submit_feedback(body: FeedbackSubmit, user: UserProfile = Depends(get_current_user)):
+    user_email = getattr(user, "email", "patient@labreport.ai")
     item = {
+        "id": f"fb-{int(datetime.now(timezone.utc).timestamp())}",
         "user_id": user.id,
+        "user_email": user_email,
         "category": body.category,
         "message": body.message,
+        "created_at": datetime.now(timezone.utc).isoformat(),
     }
-    _FEEDBACK_ITEMS.append(item)
-    return {"message": "Feedback submitted successfully."}
+    _FEEDBACK_ITEMS.insert(0, item)
+    _save_feedback_locally(_FEEDBACK_ITEMS)
+
+    try:
+        import uuid
+        from app.database import get_supabase
+        sb = get_supabase()
+
+        target_uuid = str(user.id)
+        try:
+            uuid.UUID(target_uuid)
+        except (ValueError, TypeError):
+            res_u = sb.table("users").select("id").eq("email", user_email).limit(1).execute()
+            if res_u.data and len(res_u.data) > 0:
+                target_uuid = str(res_u.data[0]["id"])
+            else:
+                target_uuid = str(uuid.uuid5(uuid.NAMESPACE_DNS, user_email))
+
+        db_payload = {
+            "user_id": target_uuid,
+            "category": body.category,
+            "message": body.message,
+            "created_at": item["created_at"],
+        }
+        sb.table("feedback").insert(db_payload).execute()
+    except Exception as exc:
+        logger.debug(f"[FEEDBACK] Supabase feedback insert skipped: {exc}")
+
+    return {"message": "Feedback submitted successfully.", "feedback": item}
 
 
 @router.get(
@@ -100,7 +193,15 @@ async def create_biomarker(
     body: BiomarkerCreate,
     user: UserProfile = Depends(require_admin),
 ):
-    return {"message": "Biomarker created.", "name": body.name}
+    # Persist to Supabase
+    created = storage.create_biomarker(body.model_dump())
+    # Refresh in‑memory cache
+    from app.normalizer import reload_biomarkers
+    reload_biomarkers()
+    return {
+        "message": "Biomarker created.",
+        "biomarker": created,
+    }
 
 
 @router.put(
@@ -112,4 +213,26 @@ async def update_biomarker(
     body: BiomarkerUpdate,
     user: UserProfile = Depends(require_admin),
 ):
-    return {"message": "Biomarker updated.", "id": biomarker_id}
+    updated = storage.update_biomarker(biomarker_id, body.model_dump(exclude_unset=True))
+    from app.normalizer import reload_biomarkers
+    reload_biomarkers()
+    return {"message": "Biomarker updated.", "biomarker": updated}
+
+
+@router.delete(
+    "/biomarkers/{biomarker_id}",
+    summary="Delete a biomarker from catalog",
+)
+async def delete_biomarker(
+    biomarker_id: str,
+    user: UserProfile = Depends(require_admin),
+):
+    deleted = storage.delete_biomarker(biomarker_id)
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Biomarker not found.")
+    from app.normalizer import reload_biomarkers
+    reload_biomarkers()
+    return {
+        "message": "Biomarker removed from catalog successfully.",
+        "biomarker_id": biomarker_id,
+    }

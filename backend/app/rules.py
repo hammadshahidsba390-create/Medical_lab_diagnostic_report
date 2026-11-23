@@ -109,6 +109,58 @@ def parse_value(value_text: str) -> float | None:
     return None
 
 
+# ── Qualitative / Textual comparator helpers ─────────────────────────────────
+
+_NEGATIVE_SET = {
+    "absent", "negative", "neg", "nil", "none", "not detected", "not seen",
+    "non-reactive", "non reactive", "nonreactive", "normal", "clear",
+    "pale yellow", "straw", "yellow", "amber", "0", "0-0", "0 - 0"
+}
+
+_POSITIVE_SET = {
+    "present", "positive", "pos", "reactive", "detected", "seen",
+    "trace", "1+", "2+", "3+", "4+", "+", "++", "+++", "++++",
+    "cloudy", "turbid", "hazy", "bloody", "red", "brown", "abnormal"
+}
+
+
+def _compare_qualitative(value_text: str, range_text: str) -> Flag:
+    """
+    Compare qualitative / textual lab report results against reference text.
+    Handles clinical urinalysis, serology, and morphology findings.
+    """
+    v = value_text.strip().lower()
+    r = range_text.strip().lower()
+
+    if not v or not r:
+        return Flag.unknown
+
+    # 1. Exact match (e.g. "Absent" == "Absent", "Clear" == "Clear", "Pale Yellow" == "Pale Yellow")
+    if v == r:
+        return Flag.normal
+
+    # 2. Both indicate negative/normal clinical result
+    if v in _NEGATIVE_SET and r in _NEGATIVE_SET:
+        return Flag.normal
+
+    # 3. Value is positive/abnormal while expected reference is negative/absent
+    if v in _POSITIVE_SET and r in _NEGATIVE_SET:
+        return Flag.high
+
+    # 4. Partial substring match for common ranges (e.g. "Negative" in "Negative (<0.5)")
+    if len(v) >= 3 and (v in r or r in v):
+        return Flag.normal
+
+    # 5. Check if value contains abnormal/positive keywords when range expects absent/negative
+    if any(k in r for k in ("absent", "negative", "nil", "not detected", "non-reactive", "normal")):
+        if any(p in v for p in ("present", "positive", "reactive", "detected", "trace", "1+", "2+", "3+", "4+")):
+            return Flag.high
+        if any(n in v for n in ("absent", "negative", "neg", "nil", "none", "not seen", "not detected", "normal")):
+            return Flag.normal
+
+    return Flag.unknown
+
+
 # ── Flag function ─────────────────────────────────────────────────────────────
 
 def flag_value(value_text: str, range_text: str) -> tuple[Flag, float | None, float | None, float | None]:
@@ -118,6 +170,8 @@ def flag_value(value_text: str, range_text: str) -> tuple[Flag, float | None, fl
     Returns:
         (flag, value_num, ref_low, ref_high)
 
+    Supports both numeric intervals (e.g. 1.005 - 1.03) and qualitative tests
+    (e.g. "Absent" vs "Absent", "Negative" vs "Negative", "Present" vs "Absent").
     Boundary rule: value == boundary → normal.
     """
     value_num = parse_value(value_text)
@@ -126,16 +180,32 @@ def flag_value(value_text: str, range_text: str) -> tuple[Flag, float | None, fl
     ref_low = parsed.ref_low
     ref_high = parsed.ref_high
 
-    if value_num is None or (ref_low is None and ref_high is None):
-        return Flag.unknown, value_num, ref_low, ref_high
+    # If reference range is numeric, but value is qualitative zero (e.g. "Absent", "Nil")
+    if value_num is None and (ref_low is not None or ref_high is not None):
+        v_clean = value_text.strip().lower()
+        if v_clean in ("absent", "nil", "none", "not seen", "not detected", "0"):
+            val_zero = 0.0
+            if (ref_low is None or val_zero >= ref_low) and (ref_high is None or val_zero <= ref_high):
+                return Flag.normal, val_zero, ref_low, ref_high
+            if ref_low is not None and val_zero < ref_low:
+                return Flag.low, val_zero, ref_low, ref_high
+            if ref_high is not None and val_zero > ref_high:
+                return Flag.high, val_zero, ref_low, ref_high
 
-    if ref_low is not None and value_num < ref_low:
-        return Flag.low, value_num, ref_low, ref_high
+    # Standard numeric comparison
+    if value_num is not None and (ref_low is not None or ref_high is not None):
+        if ref_low is not None and value_num < ref_low:
+            return Flag.low, value_num, ref_low, ref_high
+        if ref_high is not None and value_num > ref_high:
+            return Flag.high, value_num, ref_low, ref_high
+        return Flag.normal, value_num, ref_low, ref_high
 
-    if ref_high is not None and value_num > ref_high:
-        return Flag.high, value_num, ref_low, ref_high
+    # Qualitative comparison fallback
+    if value_text.strip() and range_text.strip():
+        qual_flag = _compare_qualitative(value_text, range_text)
+        return qual_flag, value_num, ref_low, ref_high
 
-    return Flag.normal, value_num, ref_low, ref_high
+    return Flag.unknown, value_num, ref_low, ref_high
 
 
 def compute_overall_status(flags: list[Flag]) -> str:

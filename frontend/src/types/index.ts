@@ -1,4 +1,4 @@
-// LabReport AI — Shared TypeScript Types
+// MedReport Interpreter — Shared TypeScript Types
 // All types matching the backend Pydantic schemas
 
 // ── Enums ────────────────────────────────────────────────────────────────────
@@ -54,6 +54,7 @@ export interface ResultItem {
 export interface ReportDetail {
   id: string;
   report_type: string;
+  category?: string;
   status: ReportStatus;
   overall_status: OverallStatus;
   results: ResultItem[];
@@ -67,6 +68,7 @@ export interface ReportListItem {
   filename?: string;
   user_id?: string;
   report_type: string;
+  category?: string;
   status: ReportStatus;
   overall_status: OverallStatus;
   result_count?: number;

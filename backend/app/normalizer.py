@@ -13,9 +13,12 @@ The conservative fuzzy threshold avoids false positives — for example,
 from __future__ import annotations
 
 import json
+import logging
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
+
+logger = logging.getLogger(__name__)
 
 # ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -44,14 +47,39 @@ _alias_map: dict[str, BiomarkerInfo] = {}
 
 
 def _load_biomarkers() -> None:
+    """Load biomarkers from static JSON and Supabase (if available).
+    Supabase rows override JSON entries with the same `id`.
+    """
     global _biomarkers, _alias_map
     if _biomarkers:
         return
 
-    with open(_DATA_FILE, encoding="utf-8") as f:
-        raw = json.load(f)
+    # Load static JSON (fallback data)
+    try:
+        with open(_DATA_FILE, encoding="utf-8") as f:
+            raw = json.load(f)
+    except Exception as e:
+        logger.debug(f"[NORMALIZER] Failed to read JSON file: {e}")
+        raw = []
 
-    for item in raw:
+    # Load dynamic biomarkers and deleted tombstones from storage
+    deleted_ids = set()
+    try:
+        from app.storage import storage
+        dynamic_rows = storage.get_biomarkers()
+        deleted_ids = storage.get_deleted_biomarker_ids()
+    except Exception as e:
+        logger.debug(f"[NORMALIZER] Dynamic biomarker fetch failed: {e}")
+        dynamic_rows = []
+
+    # Merge: dynamic storage wins on duplicate ids; omit deleted/tombstoned items
+    merged = {item["id"]: item for item in raw if str(item.get("id")) not in deleted_ids}
+    for row in dynamic_rows:
+        row_id = str(row.get("id"))
+        if row_id not in deleted_ids:
+            merged[row_id] = row
+
+    for item in merged.values():
         bio = BiomarkerInfo(
             id=item["id"],
             name=item["name"],
@@ -64,6 +92,13 @@ def _load_biomarkers() -> None:
         _biomarkers.append(bio)
         for alias in bio.aliases:
             _alias_map[_clean(alias)] = bio
+
+def reload_biomarkers() -> None:
+    """Clear caches and reload biomarkers from storage. Call after admin updates."""
+    global _biomarkers, _alias_map
+    _biomarkers.clear()
+    _alias_map.clear()
+    _load_biomarkers()
 
 
 def _clean(text: str) -> str:

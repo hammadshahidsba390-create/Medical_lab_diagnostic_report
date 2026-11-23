@@ -1,190 +1,84 @@
 "use client";
 
-import React, { useState, Suspense } from "react";
+import React, { Suspense } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { Activity, Mail, Lock, ArrowRight, ShieldCheck, AlertCircle } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { useAuth } from "@/providers/AuthProvider";
-import { registerUser } from "@/lib/api";
+import { useSearchParams } from "next/navigation";
+import { UserCheck, ShieldAlert, ArrowLeft } from "lucide-react";
+import { SignUp } from "@clerk/nextjs";
+import { AuthFrame } from "@/components/auth/AuthFrame";
+import { Card } from "@/components/ui/card";
 
-function SignupForm() {
-  const router = useRouter();
-  const { login } = useAuth();
-
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [confirmPassword, setConfirmPassword] = useState("");
-  const [consentAccepted, setConsentAccepted] = useState(false);
-
-  const [isLoading, setIsLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const handleSignup = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError(null);
-
-    if (password !== confirmPassword) {
-      setError("Passwords do not match");
-      return;
-    }
-
-    if (password.length < 6) {
-      setError("Password must be at least 6 characters long");
-      return;
-    }
-
-    if (!consentAccepted) {
-      setError("Please accept the educational clinical consent to proceed.");
-      return;
-    }
-
-    setIsLoading(true);
-
-    try {
-      const res = await registerUser(email, password, "user");
-      login(res.access_token, res.user);
-      router.push("/dashboard");
-    } catch (err: any) {
-      setError(err.message || "Registration failed. Try a different email.");
-    } finally {
-      setIsLoading(false);
-    }
-  };
+function SignupContent() {
+  const searchParams = useSearchParams();
+  const requestedNext = searchParams.get("next");
+  const fallbackUrl = requestedNext || "/dashboard";
 
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center bg-slate-100 p-4 sm:p-6 lg:p-8">
-      {/* Brand Header */}
-      <Link href="/" className="mb-8 flex items-center gap-3">
-        <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-600 shadow-md shadow-blue-500/20">
-          <Activity className="h-6 w-6 text-white" />
-        </div>
-        <div className="flex flex-col">
-          <span className="text-xl font-bold tracking-tight text-slate-900">LabReport AI</span>
-          <span className="text-xs text-slate-500">Clinical Decoder Portal</span>
-        </div>
-      </Link>
+    <Card className="w-full overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-xl shadow-slate-900/5">
+      {/* Patient-Only Registration Banner */}
+      <div className="border-b border-teal-100 bg-teal-50/70 px-6 py-3.5 flex items-center justify-between text-xs">
+        <span className="inline-flex items-center gap-1.5 rounded-full border border-teal-300 bg-teal-600/10 px-2.5 py-1 font-bold text-teal-800">
+          <UserCheck className="h-3.5 w-3.5 text-teal-600" />
+          Patient Registration Only
+        </span>
+        <Link
+          href="/login"
+          className="inline-flex items-center gap-1 text-[11px] font-semibold text-teal-700 hover:text-teal-900"
+        >
+          <ArrowLeft className="h-3 w-3" />
+          Back to Login
+        </Link>
+      </div>
 
-      <Card className="w-full max-w-md border-slate-200 bg-white shadow-xl shadow-slate-200/60 rounded-2xl">
-        <CardHeader className="text-center pb-2">
-          <CardTitle className="text-2xl font-bold text-slate-900">Create Your Account</CardTitle>
-          <CardDescription className="text-slate-500 text-sm">
-            Begin translating and managing your medical lab reports
-          </CardDescription>
-        </CardHeader>
-
-        <CardContent className="p-6">
-          {error && (
-            <div className="mb-4 flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-700">
-              <AlertCircle className="h-4 w-4 shrink-0" />
-              <span>{error}</span>
-            </div>
-          )}
-
-          <form onSubmit={handleSignup} className="space-y-4">
-            <div className="space-y-1.5">
-              <Label htmlFor="email" className="text-xs font-semibold text-slate-700">
-                Email Address
-              </Label>
-              <div className="relative">
-                <Mail className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                <Input
-                  id="email"
-                  type="email"
-                  placeholder="name@example.com"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  required
-                  className="pl-9 bg-slate-50 border-slate-200 focus:bg-white"
-                />
-              </div>
-            </div>
-
-            <div className="space-y-1.5">
-              <Label htmlFor="password" className="text-xs font-semibold text-slate-700">
-                Password
-              </Label>
-              <div className="relative">
-                <Lock className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                <Input
-                  id="password"
-                  type="password"
-                  placeholder="At least 6 characters"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  required
-                  className="pl-9 bg-slate-50 border-slate-200 focus:bg-white"
-                />
-              </div>
-            </div>
-
-            <div className="space-y-1.5">
-              <Label htmlFor="confirm-password" className="text-xs font-semibold text-slate-700">
-                Confirm Password
-              </Label>
-              <div className="relative">
-                <Lock className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                <Input
-                  id="confirm-password"
-                  type="password"
-                  placeholder="Repeat your password"
-                  value={confirmPassword}
-                  onChange={(e) => setConfirmPassword(e.target.value)}
-                  required
-                  className="pl-9 bg-slate-50 border-slate-200 focus:bg-white"
-                />
-              </div>
-            </div>
-
-            {/* Clinical Consent Checkbox */}
-            <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-3.5 space-y-2">
-              <div className="flex items-start gap-2.5">
-                <input
-                  id="consent"
-                  type="checkbox"
-                  checked={consentAccepted}
-                  onChange={(e) => setConsentAccepted(e.target.checked)}
-                  className="mt-0.5 h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
-                />
-                <label htmlFor="consent" className="text-xs text-slate-600 leading-snug cursor-pointer select-none">
-                  I understand that LabReport AI is strictly an <strong>educational tool</strong> and does not provide medical diagnoses, treatment advice, or prescriptions. I will review any findings with my doctor.
-                </label>
-              </div>
-            </div>
-
-            <Button
-              type="submit"
-              disabled={isLoading}
-              className="w-full bg-blue-600 hover:bg-blue-700 text-white font-semibold py-2.5 rounded-lg shadow-sm shadow-blue-500/20"
-            >
-              {isLoading ? "Creating Account..." : "Create Account"}
-              {!isLoading && <ArrowRight className="ml-2 h-4 w-4" />}
-            </Button>
-          </form>
-
-          <div className="mt-6 text-center text-xs text-slate-500">
-            Already have an account?{" "}
-            <Link href="/login" className="font-semibold text-blue-600 hover:underline">
-              Sign in
-            </Link>
+      <div className="p-6 sm:p-8">
+        {/* Notice explaining Admin cannot register here */}
+        <div className="mb-5 rounded-xl border border-amber-200 bg-amber-50/80 p-3.5 text-xs text-amber-900 flex items-start gap-2.5">
+          <ShieldAlert className="h-4 w-4 shrink-0 text-amber-600 mt-0.5" />
+          <div>
+            <p className="font-semibold text-amber-950">Patient Portal Account</p>
+            <p className="mt-0.5 text-amber-800/90 leading-relaxed">
+              This registration is exclusively for patients. Clinical administrators and medical staff must not sign up here — please{" "}
+              <Link href="/login?role=admin" className="font-bold underline text-amber-900 hover:text-amber-950">
+                Sign in directly via the Administrator Portal
+              </Link>.
+            </p>
           </div>
-        </CardContent>
-      </Card>
-    </div>
+        </div>
+
+        {/* Clerk Official SignUp Component */}
+        <div className="clerk-auth-container flex justify-center">
+          <SignUp
+            routing="hash"
+            signInUrl="/login"
+            fallbackRedirectUrl={fallbackUrl}
+            appearance={{
+              elements: {
+                rootBox: "w-full",
+                card: "w-full shadow-none border-0 p-0 bg-transparent",
+                headerTitle: "text-slate-900 font-bold text-xl",
+                headerSubtitle: "text-slate-500 text-sm",
+                socialButtonsBlockButton: "border border-slate-300 hover:bg-slate-50 text-slate-700 font-medium py-2.5 rounded-xl transition-all shadow-xs",
+                formButtonPrimary: "bg-teal-600 hover:bg-teal-700 text-white font-semibold py-2.5 px-4 rounded-xl shadow-xs transition-all",
+                formFieldInput: "rounded-xl border-slate-300 focus:border-teal-500 focus:ring-teal-500 text-slate-900",
+                footerActionLink: "text-teal-600 hover:text-teal-700 font-semibold",
+              },
+              variables: {
+                colorPrimary: "#0d9488",
+              },
+            }}
+          />
+        </div>
+      </div>
+    </Card>
   );
 }
 
 export default function SignupPage() {
   return (
-    <Suspense fallback={
-      <div className="flex min-h-screen items-center justify-center bg-slate-100">
-        <p className="text-sm text-slate-500">Loading signup...</p>
-      </div>
-    }>
-      <SignupForm />
-    </Suspense>
+    <AuthFrame>
+      <Suspense fallback={<div className="p-8 text-center text-sm text-slate-500">Loading registration...</div>}>
+        <SignupContent />
+      </Suspense>
+    </AuthFrame>
   );
 }

@@ -1,10 +1,11 @@
-# LabReport AI — Frontend Web Client
+# MedReport Interpreter — Frontend Web Client
 
-The patient-facing web application for LabReport AI, built with Next.js 15/16 App Router, TypeScript, and modern medical UI design systems.
+The patient-facing web application for MedReport Interpreter, built with Next.js 15/16 App Router, TypeScript, and modern medical UI design systems.
 
 ## Key Routes
 - `/` — Educational landing page with feature overview, clinical disclaimer, and architectural highlights.
-- `/login` — Secure email/password and live 6-digit OTP authentication.
+- `/login` — Email/password sign-in with email-based password recovery.
+- `/signup` — Email/password signup locally; production deployments require email verification for new accounts.
 - `/upload` — Lab report ingestion (PDF / images), interactive table verification, deterministic range evaluation, and AI-powered plain-English explanations.
 - `/history` — Secure patient report history with one-click viewing and deletion.
 - `/admin` — Operational telemetry dashboard showing system throughput, success rates, and anonymized user feedback.

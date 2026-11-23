@@ -101,6 +101,16 @@ class TestFlagValue:
         ("5.0", "", Flag.unknown),
         ("", "", Flag.unknown),
         ("abc", "xyz", Flag.unknown),
+        # Qualitative / textual tests
+        ("Absent", "Absent", Flag.normal),
+        ("Pale Yellow", "Pale Yellow", Flag.normal),
+        ("Clear", "Clear", Flag.normal),
+        ("Negative", "Negative", Flag.normal),
+        ("Absent", "Negative", Flag.normal),
+        ("Present", "Absent", Flag.high),
+        ("Positive", "Negative", Flag.high),
+        ("Trace", "Absent", Flag.high),
+        ("Absent", "0 - 5", Flag.normal),
     ])
     def test_flag_value(self, value, range_text, expected_flag):
         flag, _, _, _ = flag_value(value, range_text)

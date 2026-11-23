@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import { Inter } from "next/font/google";
+import { MotionConfig } from "framer-motion";
+import { ClerkProvider } from "@clerk/nextjs";
 import "./globals.css";
 import { AuthProvider } from "@/providers/AuthProvider";
 
@@ -11,11 +13,11 @@ const inter = Inter({
 
 export const metadata: Metadata = {
   title: {
-    template: "%s | LabReport AI",
-    default: "LabReport AI — Medical Report Decoder",
+    template: "%s | MedReport Interpreter",
+    default: "MedReport Interpreter | Understand your lab report",
   },
   description:
-    "Upload laboratory diagnostic reports and receive plain-English explanations with doctor consultation checklists.",
+    "Review laboratory report values, compare them with printed ranges, and read clear educational explanations.",
 };
 
 export default function RootLayout({
@@ -24,10 +26,14 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="en" className={inter.variable} data-scroll-behavior="smooth">
-      <body className="min-h-screen antialiased">
-        <AuthProvider>{children}</AuthProvider>
-      </body>
-    </html>
+    <ClerkProvider>
+      <html lang="en" className={inter.variable} data-scroll-behavior="smooth">
+        <body className="min-h-screen antialiased">
+          <AuthProvider>
+            <MotionConfig reducedMotion="user">{children}</MotionConfig>
+          </AuthProvider>
+        </body>
+      </html>
+    </ClerkProvider>
   );
 }

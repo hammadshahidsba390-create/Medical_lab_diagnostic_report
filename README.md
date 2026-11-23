@@ -1,4 +1,4 @@
-# LabReport AI — Medical Diagnostic Report Plain-English Decoder
+# MedReport Interpreter — Medical Diagnostic Report Plain-English Decoder
 **Project ID:** PTUT-PRJ-058
 
 A modern full-stack web application that allows patients and caregivers to upload laboratory diagnostic reports (PDF / images), automatically extract test biomarkers, evaluate values deterministically against printed reference ranges, provide AI-powered plain-English explanations, and generate printable consultation checklists for their doctor.
@@ -26,7 +26,7 @@ labreport-ai/
 ├── .github/workflows/    GitHub Actions CI/CD pipeline
 ├── backend/              FastAPI Python backend
 │   ├── app/              Core application logic (routers, rule engine, explainer, auth)
-│   ├── tests/            Pytest automated test suite (104 tests)
+│   ├── tests/            Pytest automated test suite
 │   └── tools/            Synthetic lab report generator with ground truth
 ├── frontend/             Next.js TypeScript web application
 │   └── src/app/          App router pages (Landing, Login, Signup, Upload, History, Admin)
@@ -47,10 +47,11 @@ python -m venv venv
 # On Linux/macOS:
 source venv/bin/activate
 
-pip install -r requirements.txt -r requirements-dev.txt
-python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+python -m pip install -r requirements.txt -r requirements-dev.txt
+# PowerShell alternative that always uses this project's virtual environment:
+.\venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8001
 ```
-Interactive API Documentation is available at: [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs)
+Interactive API Documentation is available at: [http://127.0.0.1:8001/docs](http://127.0.0.1:8001/docs)
 
 ### 2. Frontend Setup
 ```bash
@@ -81,4 +82,6 @@ python -m pytest -v
 
 - **Standard User:** `demo@labreport.ai` / `User123!`
 - **Administrator:** `admin@labreport.ai` / `Admin123!`
-- **Universal Dev OTP Code:** `123456`
+- Local development signup and sign-in use email and password without OTP.
+- Production deployments, including Render (`RENDER=true`), require a fresh email code for new account signup. Other hosts can enable this with `ENVIRONMENT=production`. Returning users sign in with email and password only.
+- Forgot Password uses an email code to reset the password. Configure a working Resend or SMTP provider for production email delivery.

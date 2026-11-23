@@ -1,305 +1,291 @@
 "use client";
 
-import React from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { usePathname, useSearchParams } from "next/navigation";
-import { useAuth } from "@/providers/AuthProvider";
+import { usePathname } from "next/navigation";
 import {
-  LayoutDashboard,
-  Upload,
-  User,
-  Shield,
-  FileText,
   Activity,
   ChevronLeft,
   ChevronRight,
-  Search,
+  FileText,
+  FlaskConical,
+  Heart,
+  LayoutDashboard,
+  Layers,
+  Microscope,
+  ShieldCheck,
+  Upload,
+  UserRound,
+  X,
+  Zap,
+  Droplets,
+  HeartPulse,
+} from "lucide-react";
+import { Brand } from "@/components/Brand";
+import { useAuth } from "@/providers/AuthProvider";
+import { getReportCategories } from "@/lib/api";
+import { cn } from "@/lib/utils";
+
+const navigation = [
+  { href: "/dashboard", label: "Overview", icon: LayoutDashboard },
+  { href: "/upload", label: "Upload a report", icon: Upload },
+  { href: "/history", label: "Report history", icon: FileText },
+];
+
+const defaultPanels = [
+  { href: "/upload?type=blood", label: "Blood reports", icon: Droplets },
+  { href: "/upload?type=urine", label: "Urine reports", icon: FlaskConical },
+  { href: "/upload?type=metabolic", label: "Metabolic panel", icon: Activity },
+  { href: "/upload?type=lipid", label: "Lipid profile", icon: Heart },
+  { href: "/upload?type=liver", label: "Liver function", icon: Layers },
+  { href: "/upload?type=thyroid", label: "Thyroid panel", icon: Zap },
+  { href: "/upload?type=cardiac", label: "Cardiac panel", icon: HeartPulse },
+  { href: "/upload?type=coagulation", label: "Coagulation panel", icon: Activity },
+  { href: "/upload?type=kidney", label: "Kidney panel", icon: Microscope },
+  { href: "/upload?type=electrolytes", label: "Electrolytes", icon: Activity },
+];
+
+const ICON_MAP: Record<string, typeof Activity> = {
   Droplets,
   FlaskConical,
-  HelpCircle,
-  Sparkles,
-  Command,
+  Activity,
   Heart,
-  Microscope,
-  Zap,
   Layers,
-  Dna,
-} from "lucide-react";
-import { cn } from "@/lib/utils";
-import { Glossy3DSphere } from "@/components/3d/MedicalVisuals";
-
-// ── 1. Core Navigation ────────────────────────────────────────────────────────
-const MAIN_NAV = [
-  { href: "/dashboard", label: "Overview", icon: LayoutDashboard },
-  { href: "/upload", label: "Upload Diagnostic Test", icon: Upload },
-  { href: "/history", label: "All Reports History", icon: FileText },
-];
-
-// ── 2. All 8 Diagnostic Test Categories ───────────────────────────────────────
-const DIAGNOSTIC_PANELS = [
-  {
-    href: "/history?tab=blood",
-    label: "Blood Reports",
-    tab: "blood",
-    icon: Droplets,
-    badge: "CBC",
-    badgeColor: "bg-red-500/20 text-red-300",
-  },
-  {
-    href: "/history?tab=urine",
-    label: "Urine Reports",
-    tab: "urine",
-    icon: FlaskConical,
-    badge: "Urinalysis",
-    badgeColor: "bg-amber-500/20 text-amber-300",
-  },
-  {
-    href: "/history?tab=metabolic",
-    label: "Metabolic Panel",
-    tab: "metabolic",
-    icon: Activity,
-    badge: "CMP",
-    badgeColor: "bg-emerald-500/20 text-emerald-300",
-  },
-  {
-    href: "/history?tab=lipid",
-    label: "Lipid Profile",
-    tab: "lipid",
-    icon: Heart,
-    badge: "Lipids",
-    badgeColor: "bg-rose-500/20 text-rose-300",
-  },
-  {
-    href: "/history?tab=liver",
-    label: "Liver Function",
-    tab: "liver",
-    icon: Microscope,
-    badge: "LFT",
-    badgeColor: "bg-orange-500/20 text-orange-300",
-  },
-  {
-    href: "/history?tab=thyroid",
-    label: "Thyroid Panel",
-    tab: "thyroid",
-    icon: Zap,
-    badge: "TSH",
-    badgeColor: "bg-violet-500/20 text-violet-300",
-  },
-  {
-    href: "/history?tab=kidney",
-    label: "Kidney Renal Panel",
-    tab: "kidney",
-    icon: Layers,
-    badge: "KFT",
-    badgeColor: "bg-sky-500/20 text-sky-300",
-  },
-  {
-    href: "/history?tab=electrolytes",
-    label: "Electrolyte Profile",
-    tab: "electrolytes",
-    icon: Dna,
-    badge: "Lytes",
-    badgeColor: "bg-teal-500/20 text-teal-300",
-  },
-];
-
-const ACCOUNT_NAV = [
-  { href: "/profile", label: "Profile & Settings", icon: User },
-];
-
-const ADMIN_ITEMS = [
-  { href: "/admin", label: "Admin Telemetry & Audit", icon: Shield },
-];
+  Zap,
+  Microscope,
+  HeartPulse,
+};
 
 interface SidebarProps {
   collapsed?: boolean;
   onToggle?: () => void;
+  mobileOpen?: boolean;
+  onClose?: () => void;
 }
 
-export function Sidebar({ collapsed = false, onToggle }: SidebarProps) {
+export function Sidebar({
+  collapsed = false,
+  onToggle,
+  mobileOpen = false,
+  onClose,
+}: SidebarProps) {
   const pathname = usePathname();
-  const searchParams = useSearchParams();
-  const currentTab = searchParams.get("tab");
   const { isAdmin } = useAuth();
+  const sidebarRef = useRef<HTMLElement>(null);
+  const [panels, setPanels] = useState(defaultPanels);
+
+  useEffect(() => {
+    let isMounted = true;
+    getReportCategories()
+      .then((data) => {
+        if (!isMounted || !data.categories?.length) return;
+        const dynamicList = data.categories.map((c) => {
+          const IconComp = ICON_MAP[c.icon] || Activity;
+          return {
+            href: `/upload?type=${c.id}`,
+            label: c.label,
+            icon: IconComp,
+          };
+        });
+        setPanels(dynamicList);
+      })
+      .catch(() => {
+        // Fallback to defaultPanels
+      });
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!mobileOpen) return;
+
+    const sidebar = sidebarRef.current;
+    const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const getFocusable = () => Array.from(
+      sidebar?.querySelectorAll<HTMLElement>('a[href], button:not([disabled])') || []
+    );
+    getFocusable()[0]?.focus();
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        onClose?.();
+      }
+      if (event.key !== "Tab") return;
+
+      const focusable = getFocusable();
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (!first || !last) return;
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("keydown", handleKeyDown);
+      previousFocus?.focus();
+    };
+  }, [mobileOpen, onClose]);
+
+  const linkClass = (active: boolean) =>
+    cn(
+      "group flex min-h-10 items-center gap-3 rounded-xl px-3 text-sm font-medium transition-colors",
+      collapsed && "md:justify-center md:px-0",
+      active
+        ? "bg-primary-50 text-primary-800"
+        : "text-slate-600 hover:bg-slate-100 hover:text-slate-950"
+    );
+
+  const closeAfterNavigation = () => onClose?.();
 
   return (
-    <aside
-      className={cn(
-        "fixed left-0 top-0 z-40 flex h-screen flex-col bg-[#0d131f] text-white transition-all duration-300 border-r border-[#1a2233]",
-        collapsed ? "w-[72px]" : "w-[260px]"
-      )}
-    >
-      {/* 1. Brand Logo */}
-      <div className="flex h-16 items-center gap-3 px-5 shrink-0 border-b border-[#182030]">
-        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-blue-600 shadow-md shadow-blue-500/30">
-          <Sparkles className="h-5 w-5 text-white" />
-        </div>
-        {!collapsed && (
-          <div className="flex flex-col">
-            <span className="text-base font-extrabold tracking-tight text-white">LabReport AI</span>
-            <span className="text-[10px] font-medium text-slate-400">Clinical Diagnostic SaaS</span>
-          </div>
+    <>
+      <div
+        className={cn(
+          "fixed inset-0 z-40 bg-navy-950/40 backdrop-blur-[2px] transition-opacity md:hidden",
+          mobileOpen ? "opacity-100" : "pointer-events-none opacity-0"
         )}
+        aria-hidden={!mobileOpen}
+      >
+        <button
+          type="button"
+          aria-label="Close navigation"
+          onClick={onClose}
+          tabIndex={mobileOpen ? 0 : -1}
+          className="absolute inset-0 h-full w-full cursor-default"
+        />
       </div>
 
-      {/* 2. Search Bar in Sidebar */}
-      {!collapsed && (
-        <div className="px-3.5 py-2.5 shrink-0">
-          <div className="relative flex items-center">
-            <Search className="absolute left-3 h-3.5 w-3.5 text-slate-400" />
-            <input
-              type="text"
-              placeholder="Search tests..."
-              className="w-full h-8 rounded-xl bg-[#161d2d] border border-slate-700/60 pl-8 pr-8 text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
-            />
-            <div className="absolute right-2 flex items-center gap-0.5 text-[9px] text-slate-400 bg-slate-800/80 px-1 py-0.5 rounded border border-slate-700">
-              <Command className="h-2.5 w-2.5" />
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* 3. Navigation Links (Scrollable) */}
-      <nav className="flex-1 space-y-1 overflow-y-auto px-3 py-1.5 sidebar-scroll">
-        {/* Core Nav */}
-        {MAIN_NAV.map((item) => {
-          const isActive = pathname === item.href && (!item.href.includes("history") || !currentTab);
-          return (
-            <Link
-              key={item.href}
-              href={item.href}
-              className={cn(
-                "flex items-center justify-between rounded-xl px-3 py-2 text-xs font-semibold transition-all",
-                isActive
-                  ? "bg-[#1c2438] text-white shadow-xs border border-blue-500/30"
-                  : "text-slate-400 hover:bg-[#151c2c] hover:text-white"
-              )}
-              title={collapsed ? item.label : undefined}
-            >
-              <div className="flex items-center gap-3">
-                <item.icon className={cn("h-4 w-4 shrink-0", isActive ? "text-blue-400" : "text-slate-400")} />
-                {!collapsed && <span>{item.label}</span>}
-              </div>
-            </Link>
-          );
-        })}
-
-        {/* ── Section: Diagnostic Test Categories (All 8 Types) ── */}
-        <div className={cn("px-2.5 pt-4 pb-1", collapsed && "hidden")}>
-          <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
-            Diagnostic Test Panels (8)
-          </span>
-        </div>
-
-        {DIAGNOSTIC_PANELS.map((item) => {
-          const isActive = pathname === "/history" && currentTab === item.tab;
-          return (
-            <Link
-              key={item.href}
-              href={item.href}
-              className={cn(
-                "flex items-center justify-between rounded-xl px-3 py-1.5 text-xs font-semibold transition-all",
-                isActive
-                  ? "bg-[#1c2438] text-white shadow-xs border border-blue-500/30"
-                  : "text-slate-400 hover:bg-[#151c2c] hover:text-white"
-              )}
-              title={collapsed ? item.label : undefined}
-            >
-              <div className="flex items-center gap-3">
-                <item.icon className={cn("h-4 w-4 shrink-0", isActive ? "text-blue-400" : "text-slate-400")} />
-                {!collapsed && <span>{item.label}</span>}
-              </div>
-              {!collapsed && (
-                <span className={cn("rounded-md px-1.5 py-0.5 text-[9px] font-bold", item.badgeColor)}>
-                  {item.badge}
-                </span>
-              )}
-            </Link>
-          );
-        })}
-
-        {/* ── Section: Administration (Admin Only) ── */}
-        {isAdmin && (
-          <>
-            <div className={cn("px-2.5 pt-4 pb-1", collapsed && "hidden")}>
-              <span className="text-[10px] font-bold uppercase tracking-wider text-amber-500/80">
-                Administration
-              </span>
-            </div>
-            {ADMIN_ITEMS.map((item) => {
-              const isActive = pathname === item.href;
-              return (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  className={cn(
-                    "flex items-center gap-3 rounded-xl px-3 py-2 text-xs font-semibold transition-all",
-                    isActive
-                      ? "bg-[#1c2438] text-white shadow-xs border border-amber-500/30"
-                      : "text-slate-400 hover:bg-[#151c2c] hover:text-white"
-                  )}
-                  title={collapsed ? item.label : undefined}
-                >
-                  <item.icon className="h-4 w-4 shrink-0 text-amber-400" />
-                  {!collapsed && <span className="text-amber-200 font-bold">{item.label}</span>}
-                </Link>
-              );
-            })}
-          </>
+      <aside
+        id="app-sidebar"
+        ref={sidebarRef}
+        role={mobileOpen ? "dialog" : undefined}
+        aria-modal={mobileOpen || undefined}
+        aria-label="Application navigation"
+        className={cn(
+          "fixed inset-y-0 left-0 z-50 flex w-[284px] flex-col border-r border-slate-200 bg-white shadow-xl transition-all duration-300 md:shadow-none",
+          mobileOpen ? "visible translate-x-0" : "invisible -translate-x-full md:visible md:translate-x-0",
+          collapsed && "md:w-[76px]",
+          !collapsed && "md:w-[260px]"
         )}
-
-        {/* ── Section: Account ── */}
-        <div className={cn("px-2.5 pt-3 pb-1", collapsed && "hidden")}>
-          <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
-            Account
-          </span>
+      >
+        <div className="flex h-[76px] shrink-0 items-center gap-2 border-b border-slate-200 px-5">
+          {collapsed ? (
+            <>
+              <Link href="/dashboard" aria-label="MedReport Interpreter overview" className="hidden md:inline-flex">
+                <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary-600 text-white">
+                  <Activity aria-hidden="true" className="h-5 w-5" />
+                </span>
+              </Link>
+              <span className="md:hidden"><Brand compact /></span>
+            </>
+          ) : (
+            <Brand compact />
+          )}
+          <button
+            type="button"
+            aria-label="Close navigation"
+            onClick={onClose}
+            className="ml-auto inline-flex h-9 w-9 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 md:hidden"
+          >
+            <X aria-hidden="true" className="h-5 w-5" />
+          </button>
         </div>
-        {ACCOUNT_NAV.map((item) => {
-          const isActive = pathname === item.href;
-          return (
-            <Link
-              key={item.href}
-              href={item.href}
-              className={cn(
-                "flex items-center gap-3 rounded-xl px-3 py-2 text-xs font-semibold transition-all",
-                isActive
-                  ? "bg-[#1c2438] text-white shadow-xs border border-blue-500/30"
-                  : "text-slate-400 hover:bg-[#151c2c] hover:text-white"
-              )}
-              title={collapsed ? item.label : undefined}
-            >
-              <item.icon className={cn("h-4 w-4 shrink-0", isActive ? "text-blue-400" : "text-slate-400")} />
-              {!collapsed && <span>{item.label}</span>}
-            </Link>
-          );
-        })}
-      </nav>
 
-      {/* 4. Bottom 3D Help Center Widget */}
-      {!collapsed && (
-        <div className="p-3 shrink-0 border-t border-[#182030]">
-          <div className="relative rounded-2xl bg-[#141b29] border border-slate-700/60 p-3 text-center overflow-hidden flex flex-col items-center shadow-lg">
-            <div className="mb-1.5">
-              <Glossy3DSphere className="w-10 h-10" />
-            </div>
-            <p className="text-[11px] font-bold text-white mb-1.5">Clinical Guidance</p>
-            <Link href="/history" className="w-full">
-              <button className="w-full rounded-xl bg-[#1c2438] hover:bg-blue-600 text-white text-[11px] font-semibold py-1.5 px-2 border border-slate-700 hover:border-blue-500 transition-all flex items-center justify-center gap-1.5 shadow-sm cursor-pointer">
-                <HelpCircle className="h-3 w-3" />
-                <span>Help Center</span>
-              </button>
-            </Link>
+        <nav className="sidebar-scroll flex-1 space-y-1 overflow-y-auto px-3 py-5" aria-label="Workspace">
+          {navigation.map((item) => {
+            const active = pathname === item.href || (item.href === "/history" && pathname === "/history");
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                aria-current={active ? "page" : undefined}
+                title={collapsed ? item.label : undefined}
+                onClick={closeAfterNavigation}
+                className={linkClass(active)}
+              >
+                <item.icon aria-hidden="true" className={cn("h-[18px] w-[18px] shrink-0", active ? "text-primary-700" : "text-slate-500")} />
+                <span className={cn("truncate", collapsed && "md:hidden")}>{item.label}</span>
+              </Link>
+            );
+          })}
+
+          <p className={cn("px-3 pb-1 pt-6 text-[10px] font-bold uppercase tracking-[.14em] text-slate-400", collapsed && "md:hidden")}>
+            Report categories
+          </p>
+          {panels.map((item) => {
+            const active = false;
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                title={collapsed ? item.label : undefined}
+                onClick={closeAfterNavigation}
+                aria-current={active ? "page" : undefined}
+                className={cn(linkClass(active), "min-h-9 text-[13px]")}
+              >
+                <item.icon aria-hidden="true" className="h-4 w-4 shrink-0 text-slate-500" />
+                <span className={cn("truncate", collapsed && "md:hidden")}>{item.label}</span>
+              </Link>
+            );
+          })}
+
+          {isAdmin && (
+            <>
+              <p className={cn("px-3 pb-1 pt-6 text-[10px] font-bold uppercase tracking-[.14em] text-slate-400", collapsed && "md:hidden")}>
+                Administration
+              </p>
+              <Link
+                href="/admin"
+                aria-current={pathname === "/admin" ? "page" : undefined}
+                title={collapsed ? "Admin dashboard" : undefined}
+                onClick={closeAfterNavigation}
+                className={linkClass(pathname === "/admin")}
+              >
+                <ShieldCheck aria-hidden="true" className="h-[18px] w-[18px] shrink-0" />
+                <span className={cn(collapsed && "md:hidden")}>Admin dashboard</span>
+              </Link>
+            </>
+          )}
+
+          <p className={cn("px-3 pb-1 pt-6 text-[10px] font-bold uppercase tracking-[.14em] text-slate-400", collapsed && "md:hidden")}>
+            Account
+          </p>
+          <Link
+            href="/profile"
+            aria-current={pathname === "/profile" ? "page" : undefined}
+            title={collapsed ? "Profile and settings" : undefined}
+            onClick={closeAfterNavigation}
+            className={linkClass(pathname === "/profile")}
+          >
+            <UserRound aria-hidden="true" className="h-[18px] w-[18px] shrink-0" />
+            <span className={cn(collapsed && "md:hidden")}>Profile &amp; settings</span>
+          </Link>
+        </nav>
+
+        <div className={cn("shrink-0 border-t border-slate-200 p-4", collapsed && "md:hidden")}>
+          <div className="rounded-2xl bg-primary-50 p-4">
+            <p className="text-sm font-semibold text-primary-900">Review at your pace</p>
+            <p className="mt-1 text-xs leading-5 text-primary-800/80">You can check extracted values before you confirm them.</p>
           </div>
         </div>
-      )}
 
-      {/* Collapse toggle */}
-      <button
-        onClick={onToggle}
-        className="absolute -right-3 top-20 flex h-6 w-6 items-center justify-center rounded-full border border-slate-300 bg-white text-slate-600 shadow-sm hover:bg-slate-50 cursor-pointer"
-      >
-        {collapsed ? <ChevronRight className="h-3 w-3" /> : <ChevronLeft className="h-3 w-3" />}
-      </button>
-    </aside>
+        <button
+          type="button"
+          aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+          onClick={onToggle}
+          className="absolute -right-3 top-[88px] hidden h-7 w-7 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-600 shadow-sm hover:text-primary-700 md:flex"
+        >
+          {collapsed ? <ChevronRight aria-hidden="true" className="h-4 w-4" /> : <ChevronLeft aria-hidden="true" className="h-4 w-4" />}
+        </button>
+      </aside>
+    </>
   );
 }

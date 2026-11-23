@@ -1,499 +1,195 @@
 "use client";
 
-import React from "react";
+import Image from "next/image";
 import Link from "next/link";
 import { motion } from "framer-motion";
 import {
   Activity,
   ArrowRight,
-  ShieldCheck,
-  FileText,
-  Stethoscope,
-  Sparkles,
+  BookOpen,
   CheckCircle2,
-  Lock,
-  Search,
-  Sliders,
-  HelpCircle,
-  ChevronRight,
-  Database,
+  ClipboardCheck,
   Eye,
-  AlertCircle,
-  Droplets,
+  FileText,
   FlaskConical,
   Heart,
-  Layers,
-  Flame
+  HeartPulse,
+  LockKeyhole,
+  Microscope,
+  ShieldCheck,
+  Droplets,
+  Zap,
+  ShieldAlert,
+  Upload,
+  Sparkles,
 } from "lucide-react";
+import { Brand } from "@/components/Brand";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
-import {
-  Accordion,
-  AccordionItem,
-  AccordionTrigger,
-  AccordionContent,
-} from "@/components/ui/accordion";
-import { Glossy3DCapsule, Glossy3DTestTube, Glossy3DSphere } from "@/components/3d/MedicalVisuals";
-import { StemLeafLollipopChart } from "@/components/dashboard/MedicalCharts";
+import { RangeBar } from "@/components/ui/RangeBar";
+import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
+import { REPORT_CATEGORIES, type ReportCategoryId } from "@/lib/report-categories";
 
-const SUPPORTED_PANELS = [
-  {
-    name: "Complete Blood Count (CBC)",
-    badge: "Hematology",
-    description: "Evaluates cellular components of blood including hemoglobin, WBC, RBC, and platelets.",
-    markers: ["Hemoglobin", "WBC", "RBC", "Platelets", "Hematocrit"]
-  },
-  {
-    name: "Routine Urinalysis (Urine)",
-    badge: "Urology & Renal",
-    description: "Evaluates kidney filtration, hydration concentration, ketones, and microscopic cellular markers.",
-    markers: ["Specific Gravity", "pH", "Protein", "Glucose", "Ketones", "Leukocytes"]
-  },
-  {
-    name: "Comprehensive Metabolic Panel (CMP)",
-    badge: "Metabolism",
-    description: "Evaluates glucose, calcium, electrolytes, kidney function, and fluid balance.",
-    markers: ["Glucose", "Creatinine", "BUN", "eGFR", "Sodium", "Potassium"]
-  },
-  {
-    name: "Lipid Profile",
-    badge: "Cardiovascular",
-    description: "Measures blood fats to evaluate cardiovascular health and arterial plaque risk.",
-    markers: ["Total Cholesterol", "HDL", "LDL", "Triglycerides", "VLDL"]
-  },
-  {
-    name: "Liver Function Tests (LFT)",
-    badge: "Hepatic",
-    description: "Measures enzymes, proteins, and bilirubin for hepatic health assessment.",
-    markers: ["ALT (SGPT)", "AST (SGOT)", "Total Bilirubin", "Albumin", "Alkaline Phosphatase"]
-  },
-  {
-    name: "Thyroid Hormone Panel",
-    badge: "Endocrine",
-    description: "Assesses thyroid gland activity and metabolic regulation hormones.",
-    markers: ["TSH", "Free T3", "Free T4", "Total T3"]
-  }
+const heroPhoto = "https://images.pexels.com/photos/8442499/pexels-photo-8442499.jpeg?auto=compress&cs=tinysrgb&w=1600";
+const reviewPhoto = "https://images.pexels.com/photos/8442514/pexels-photo-8442514.jpeg?auto=compress&cs=tinysrgb&w=1000";
+const faqs = [
+  ["Does MedReport Interpreter replace a visit with my doctor?", "No. It provides educational information about values and ranges printed on a lab report. It does not provide medical advice. Discuss questions about your results with your doctor."],
+  ["How are results compared with a reference range?", "The app compares a value with the range printed on your report. You can review and correct extracted values before they are compared."],
+  ["Can I check extracted values before seeing results?", "Yes. You can review, edit, add, or remove rows before confirming them for comparison."],
+  ["What happens to my uploaded file?", "The original file is removed after you confirm the extracted rows. The saved report contains the values you confirmed and their comparison results."],
 ];
-
-const FAQS = [
-  {
-    q: "Does LabReport AI give medical diagnoses or prescriptions?",
-    a: "No. LabReport AI is strictly an educational tool designed to help patients and caregivers comprehend diagnostic terminology and reference ranges. It never diagnoses conditions or prescribes medications. All outputs should be reviewed with your personal physician."
-  },
-  {
-    q: "How does the system determine whether a biomarker is High, Normal, or Low?",
-    a: "Unlike generative AI tools that might hallucinate numbers, LabReport AI uses a deterministic mathematical rule engine. It compares your numeric test result directly against the printed reference ranges extracted from your diagnostic report. The AI is only used to translate verified clinical terms into plain English."
-  },
-  {
-    q: "Can I check Urine and Blood reports separately?",
-    a: "Yes! LabReport AI features dedicated separate workflows for Blood Reports (CBC), Urine Reports (Urinalysis), Lipid Profiles, and Organ Panels so each specimen type is analyzed independently."
-  },
-  {
-    q: "Are my uploaded medical files stored permanently?",
-    a: "No. For patient privacy, original lab report files (PDFs and image uploads) are automatically deleted from server memory immediately after biomarker extraction is confirmed by you."
-  },
-  {
-    q: "Can I prepare a checklist to take to my doctor's appointment?",
-    a: "Yes! For every processed lab report, LabReport AI auto-generates a personalized Doctor Discussion Checklist highlighting out-of-range biomarkers and suggested clinical questions you can print or bring to your consultation."
-  }
+const CATEGORY_ICONS: Record<ReportCategoryId, typeof Activity> = {
+  auto: Sparkles,
+  blood: Droplets,
+  urine: FlaskConical,
+  metabolic: Activity,
+  lipid: Heart,
+  liver: Microscope,
+  thyroid: Zap,
+  kidney: Microscope,
+  electrolytes: Activity,
+  cardiac: HeartPulse,
+  coagulation: ShieldAlert,
+};
+const steps = [
+  { title: "Upload your report", text: "Choose a PDF or photo of your lab report.", icon: Upload },
+  { title: "Review the values", text: "Check extracted names, results, units, and printed ranges.", icon: ClipboardCheck },
+  { title: "Read your results", text: "See how each confirmed value compares with its printed range.", icon: FileText },
 ];
 
 export default function LandingPage() {
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 selection:bg-blue-600 selection:text-white">
-      {/* ── Top Navigation Bar ────────────────────────────────────────────── */}
-      <header className="sticky top-0 z-50 border-b border-slate-200 bg-white/95 backdrop-blur-md">
-        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
-          <Link href="/" className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-600 shadow-sm shadow-blue-500/20">
-              <Sparkles className="h-5 w-5 text-white" />
-            </div>
-            <div className="flex flex-col">
-              <span className="text-base font-extrabold tracking-tight text-slate-900">LabReport AI</span>
-              <span className="text-[10px] font-semibold text-slate-500">Clinical Diagnostic SaaS</span>
-            </div>
-          </Link>
-
-          <nav className="hidden items-center gap-8 md:flex">
-            <a href="#features" className="text-xs font-bold text-slate-600 hover:text-blue-600 transition-colors uppercase tracking-wider">
-              Features
-            </a>
-            <a href="#how-it-works" className="text-xs font-bold text-slate-600 hover:text-blue-600 transition-colors uppercase tracking-wider">
-              How It Works
-            </a>
-            <a href="#supported-reports" className="text-xs font-bold text-slate-600 hover:text-blue-600 transition-colors uppercase tracking-wider">
-              Supported Panels
-            </a>
-            <a href="#faq" className="text-xs font-bold text-slate-600 hover:text-blue-600 transition-colors uppercase tracking-wider">
-              FAQ
-            </a>
+    <div className="min-h-screen overflow-hidden bg-white text-slate-900">
+      <a href="#main-content" className="sr-only z-[100] rounded-lg bg-white px-4 py-2 text-sm font-semibold text-primary-800 focus:not-sr-only focus:fixed focus:left-4 focus:top-4">Skip to content</a>
+      <header className="sticky top-0 z-40 border-b border-slate-200/80 bg-white/90 backdrop-blur-xl">
+        <div className="mx-auto flex h-[76px] max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
+          <Brand />
+          <nav aria-label="Main navigation" className="hidden items-center gap-8 md:flex">
+            <a className="text-sm font-medium text-slate-600 hover:text-primary-700" href="#how-it-works">How it works</a>
+            <a className="text-sm font-medium text-slate-600 hover:text-primary-700" href="#what-we-support">Supported reports</a>
+            <a className="text-sm font-medium text-slate-600 hover:text-primary-700" href="#safety">Safety</a>
+            <a className="text-sm font-medium text-slate-600 hover:text-primary-700" href="#faq">FAQ</a>
           </nav>
-
-          <div className="flex items-center gap-3">
-            <Link href="/login">
-              <Button variant="ghost" className="text-xs font-bold text-slate-700 hover:bg-slate-100">
-                Sign In
-              </Button>
-            </Link>
-            <Link href="/signup">
-              <Button className="bg-blue-600 text-xs font-bold text-white shadow-sm shadow-blue-600/30 hover:bg-blue-700 px-4 py-2 rounded-xl">
-                Get Started Free
-                <ArrowRight className="ml-1.5 h-3.5 w-3.5" />
-              </Button>
-            </Link>
+          <div className="flex items-center gap-2">
+            <Button asChild variant="ghost" className="hidden sm:inline-flex"><Link href="/login">Log in</Link></Button>
+            <Button asChild size="sm" className="px-4 sm:h-11 sm:px-5"><Link href="/signup">Get started <ArrowRight aria-hidden="true" className="h-4 w-4" /></Link></Button>
           </div>
         </div>
       </header>
 
-      {/* ── Hero Section (with 3D Floating Medical Objects) ──────────────────── */}
-      <section className="relative overflow-hidden border-b border-slate-200 bg-white py-16 sm:py-24">
-        {/* Subtle grid background */}
-        <div className="absolute inset-0 bg-[radial-gradient(#cbd5e1_1px,transparent_1px)] [background-size:20px_20px] opacity-40 pointer-events-none" />
-
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 relative">
-          <div className="grid gap-12 lg:grid-cols-12 lg:items-center">
-            {/* Left Hero Content */}
+      <main id="main-content">
+        <section className="relative isolate">
+          <div className="pointer-events-none absolute inset-0 -z-10 bg-[radial-gradient(ellipse_at_top_left,_rgba(15,118,110,.10),_transparent_48%)]" />
+          <div className="mx-auto grid max-w-7xl items-center gap-12 px-4 py-14 sm:px-6 sm:py-20 lg:grid-cols-[1.02fr_.98fr] lg:gap-16 lg:px-8 lg:py-24">
             <motion.div
               initial={{ opacity: 0, y: 20 }}
               animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.6 }}
-              className="lg:col-span-7"
+              transition={{ duration: 0.65, ease: "easeOut" }}
             >
-              <div className="inline-flex items-center gap-2 rounded-full border border-blue-200 bg-blue-50 px-3.5 py-1 text-xs font-bold text-blue-800 shadow-2xs">
-                <Sparkles className="h-3.5 w-3.5 text-blue-600" />
-                Deterministic Medical Engine + Grade-8 Plain English
+              <div className="inline-flex items-center gap-2 rounded-full border border-coral-100 bg-coral-50 px-3.5 py-2 text-xs font-semibold text-coral-700"><ShieldCheck aria-hidden="true" className="h-4 w-4" />A clearer way to review your lab report</div>
+              <h1 className="mt-6 max-w-2xl text-[clamp(2.5rem,5vw,4.25rem)] font-bold leading-[1.07] tracking-[-.045em] text-navy-900">Understand your lab report in <span className="text-primary-700">plain language.</span></h1>
+              <p className="mt-6 max-w-xl text-base leading-8 text-slate-600 sm:text-lg">Review the values in your report, compare them with the printed ranges, and bring clearer questions to your next conversation with your doctor.</p>
+              <div className="mt-8 flex flex-col gap-3 sm:flex-row">
+                <Button asChild size="lg" className="w-full sm:w-auto"><Link href="/signup">Get started <ArrowRight aria-hidden="true" className="h-4 w-4" /></Link></Button>
+                <Button asChild size="lg" variant="outline" className="w-full sm:w-auto"><a href="#how-it-works">See how it works</a></Button>
               </div>
-
-              Understand your lab reports in{" "}
-              <h1 className="mt-5 text-4xl font-extrabold tracking-tight text-slate-900 sm:text-5xl lg:text-6xl leading-[1.15]">
-                <span className="text-blue-600">plain English.</span>
-              </h1>
-
-              <p className="mt-5 text-base sm:text-lg leading-relaxed text-slate-600">
-                Upload your laboratory diagnostic PDF or photo scan. Our deterministic rule engine validates your biomarkers against printed reference bounds, pairs each value with clear educational explanations, and drafts a consultation checklist for your doctor.
-              </p>
-
-              <div className="mt-8 flex flex-wrap items-center gap-4">
-                <Link href="/signup">
-                  <Button size="lg" className="bg-blue-600 px-7 font-bold text-white shadow-md shadow-blue-600/25 hover:bg-blue-700 rounded-xl">
-                    Decode Your Lab Report
-                    <ArrowRight className="ml-2 h-4 w-4" />
-                  </Button>
-                </Link>
-                <Link href="/login">
-                  <Button size="lg" variant="outline" className="border-slate-300 font-bold text-slate-700 hover:bg-slate-50 rounded-xl">
-                    Explore Demo Portal
-                  </Button>
-                </Link>
-              </div>
-
-              {/* Clinical Trust Badges */}
-              <div className="mt-10 flex flex-wrap items-center gap-6 text-xs font-semibold text-slate-600">
-                <div className="flex items-center gap-2">
-                  <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-                  <span>No Hallucinated Ranges</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <Lock className="h-4 w-4 text-emerald-600" />
-                  <span>Files Purged Post-Confirmation</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <Stethoscope className="h-4 w-4 text-emerald-600" />
-                  <span>Doctor Discussion Checklists</span>
-                </div>
-              </div>
+              <ul className="mt-9 grid gap-3 text-sm text-slate-600 sm:grid-cols-2">
+                <li className="flex items-center gap-2.5"><CheckCircle2 aria-hidden="true" className="h-[18px] w-[18px] shrink-0 text-primary-700" />Code decides the range flags</li>
+                <li className="flex items-center gap-2.5"><Eye aria-hidden="true" className="h-[18px] w-[18px] shrink-0 text-primary-700" />Review values before results</li>
+                <li className="flex items-center gap-2.5"><LockKeyhole aria-hidden="true" className="h-[18px] w-[18px] shrink-0 text-primary-700" />Original file removed after confirmation</li>
+                <li className="flex items-center gap-2.5"><BookOpen aria-hidden="true" className="h-[18px] w-[18px] shrink-0 text-primary-700" />Educational information only</li>
+              </ul>
             </motion.div>
 
-            {/* Right Hero: Floating 3D Showcase & Interactive Preview Card */}
             <motion.div
-              initial={{ opacity: 0, scale: 0.95 }}
-              animate={{ opacity: 1, scale: 1 }}
-              transition={{ duration: 0.7, delay: 0.2 }}
-              className="lg:col-span-5 relative"
+              initial={{ opacity: 0, scale: 0.97, y: 16 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              transition={{ duration: 0.8, delay: 0.12, ease: "easeOut" }}
+              className="relative mx-auto w-full max-w-[600px] lg:ml-auto"
             >
-              {/* Floating 3D Capsule Top-Right */}
-              <div className="absolute -top-6 -right-4 z-20 hidden sm:block">
-                <Glossy3DCapsule className="w-16 h-8" />
-              </div>
-
-              {/* Floating 3D Blood Test Tube Left */}
-              <div className="absolute -bottom-6 -left-6 z-20 hidden sm:block">
-                <Glossy3DTestTube type="blood" className="w-8 h-20" />
-              </div>
-
-              {/* Main ProvoHeal Style Hero Preview Card */}
-              <div className="relative rounded-3xl border border-slate-200/90 bg-white p-6 shadow-2xl shadow-blue-900/10 backdrop-blur-md">
-                <div className="flex items-center justify-between border-b border-slate-100 pb-4">
-                  <div className="flex items-center gap-2.5">
-                    <div className="h-3 w-3 rounded-full bg-emerald-500 animate-pulse" />
-                    <span className="text-xs font-bold text-slate-700">
-                      Live Clinical Analysis
-                    </span>
+              <div className="relative aspect-[5/4] overflow-hidden rounded-[30px] bg-navy-900 shadow-[0_28px_72px_rgba(18,50,56,.20)]">
+                <Image src={heroPhoto} alt="A medical professional reviewing laboratory samples" fill priority sizes="(max-width: 1024px) 100vw, 48vw" className="object-cover" />
+                <div className="absolute inset-0 bg-gradient-to-br from-navy-950/70 via-navy-950/20 to-primary-800/45" />
+                <div className="absolute left-5 top-5 flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-3 py-2 text-xs font-medium text-white backdrop-blur-md sm:left-7 sm:top-7"><Activity aria-hidden="true" className="h-4 w-4" />Calm, clear review</div>
+                <motion.div
+                  animate={{ y: [0, -5, 0] }}
+                  transition={{ duration: 6, ease: "easeInOut", repeat: Infinity }}
+                  className="absolute bottom-5 left-5 right-5 rounded-2xl border border-white/70 bg-white/95 p-5 shadow-xl backdrop-blur sm:bottom-7 sm:left-auto sm:right-7 sm:w-[min(345px,calc(100%-40px))] sm:p-6"
+                >
+                  <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-4">
+                    <div><p className="text-xs font-semibold uppercase tracking-[.12em] text-slate-500">Example result</p><p className="mt-1 text-sm font-semibold text-navy-900">Hemoglobin</p></div>
+                    <span className="status-below rounded-full px-3 py-1 text-xs font-semibold">Below range</span>
                   </div>
-                  <Badge className="bg-blue-50 text-blue-700 border border-blue-200 font-bold text-xs">
-                    Deterministic Check
-                  </Badge>
-                </div>
-
-                <div className="mt-5 space-y-3">
-                  {/* Blood Marker Row */}
-                  <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 flex items-center justify-between">
-                    <div className="flex items-center gap-2.5">
-                      <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-red-100 text-red-600">
-                        <Droplets className="h-3.5 w-3.5" />
-                      </div>
-                      <div>
-                        <p className="text-xs font-bold text-slate-900">Serum Hemoglobin (Hb)</p>
-                        <p className="text-[10px] text-slate-500 font-medium">Range: 13.5 - 17.5 g/dL</p>
-                      </div>
-                    </div>
-                    <div className="text-right">
-                      <p className="text-xs font-extrabold text-slate-900">14.8 g/dL</p>
-                      <span className="inline-block rounded-md bg-emerald-100 text-emerald-800 px-2 py-0.5 text-[10px] font-bold">
-                        Normal
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Urine Marker Row */}
-                  <div className="rounded-xl border border-amber-200 bg-amber-50/50 p-3.5 flex items-center justify-between">
-                    <div className="flex items-center gap-2.5">
-                      <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-amber-100 text-amber-800">
-                        <FlaskConical className="h-3.5 w-3.5" />
-                      </div>
-                      <div>
-                        <p className="text-xs font-bold text-slate-900">Urine Protein (Albumin)</p>
-                        <p className="text-[10px] text-slate-500 font-medium">Range: &lt; 20 mg/dL</p>
-                      </div>
-                    </div>
-                    <div className="text-right">
-                      <p className="text-xs font-extrabold text-amber-800">28 mg/dL</p>
-                      <span className="inline-block rounded-md bg-amber-100 text-amber-900 px-2 py-0.5 text-[10px] font-bold">
-                        Elevated
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Lipid Marker Row */}
-                  <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 flex items-center justify-between">
-                    <div className="flex items-center gap-2.5">
-                      <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-rose-100 text-rose-600">
-                        <Heart className="h-3.5 w-3.5" />
-                      </div>
-                      <div>
-                        <p className="text-xs font-bold text-slate-900">Total Serum Cholesterol</p>
-                        <p className="text-[10px] text-slate-500 font-medium">Range: &lt; 200 mg/dL</p>
-                      </div>
-                    </div>
-                    <div className="text-right">
-                      <p className="text-xs font-extrabold text-slate-900">188 mg/dL</p>
-                      <span className="inline-block rounded-md bg-emerald-100 text-emerald-800 px-2 py-0.5 text-[10px] font-bold">
-                        Normal
-                      </span>
-                    </div>
-                  </div>
-                </div>
-
-                {/* AI Explanation Callout */}
-                <div className="mt-4 rounded-xl border border-blue-200 bg-blue-50/90 p-3.5 shadow-2xs">
-                  <div className="flex items-start gap-2.5">
-                    <Sparkles className="h-4 w-4 text-blue-700 mt-0.5 shrink-0" />
-                    <div>
-                      <p className="text-[11px] font-bold text-blue-950 uppercase tracking-wide">
-                        Plain-English AI Insight
-                      </p>
-                      <p className="text-xs leading-relaxed text-blue-900 mt-0.5">
-                        Urine protein is slightly elevated. Mild elevations frequently occur with low hydration or heavy exercise. Discuss hydration with your doctor to see if a simple follow-up is recommended.
-                      </p>
-                    </div>
-                  </div>
-                </div>
+                  <div className="mt-4 flex items-baseline gap-2"><span className="font-mono text-3xl font-bold tracking-tight tabular-nums text-navy-900">12.5</span><span className="text-sm font-medium text-slate-500">g/dL</span></div>
+                  <p className="mt-1 text-sm text-slate-500">Printed range: 13.0–17.0 g/dL</p>
+                  <RangeBar value={12.5} rangeLow={13} rangeHigh={17} alternative="Example value 12.5 grams per deciliter, below the printed range of 13.0 to 17.0" />
+                  <p className="mt-3 text-xs leading-5 text-slate-500">Example only. Your lab’s printed range is used for comparison.</p>
+                </motion.div>
               </div>
             </motion.div>
           </div>
-        </div>
-      </section>
+        </section>
 
-      {/* ── Key Features Section ────────────────────────────────────────── */}
-      <section id="features" className="py-20 bg-slate-50 border-b border-slate-200">
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-          <div className="text-center max-w-3xl mx-auto">
-            <h2 className="text-xs font-extrabold uppercase tracking-wider text-blue-600">
-              Clinical Integrity First
-            </h2>
-            <p className="mt-2 text-3xl font-extrabold tracking-tight text-slate-900 sm:text-4xl">
-              Engineered for precision, clarity, and safety
-            </p>
-            <p className="mt-3 text-sm text-slate-600">
-              Laboratory reports contain complex terminology. We bridge the communication gap between patient and doctor without compromising on clinical safety.
-            </p>
-          </div>
-
-          <div className="mt-14 grid gap-8 md:grid-cols-2 lg:grid-cols-4">
-            <Card className="rounded-2xl border-slate-200 bg-white hover:border-blue-300 hover:shadow-md transition-all">
-              <CardContent className="p-6">
-                <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-blue-50 text-blue-600 mb-5 shadow-xs">
-                  <Database className="h-6 w-6" />
-                </div>
-                <h3 className="text-base font-bold text-slate-900">Deterministic Engine</h3>
-                <p className="mt-2 text-xs leading-relaxed text-slate-600">
-                  Flags are calculated strictly against printed ranges on your specific lab report. Generative AI is prohibited from altering flags.
-                </p>
-              </CardContent>
-            </Card>
-
-            <Card className="rounded-2xl border-slate-200 bg-white hover:border-blue-300 hover:shadow-md transition-all">
-              <CardContent className="p-6">
-                <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-blue-50 text-blue-600 mb-5 shadow-xs">
-                  <Sparkles className="h-6 w-6" />
-                </div>
-                <h3 className="text-base font-bold text-slate-900">Plain-English AI</h3>
-                <p className="mt-2 text-xs leading-relaxed text-slate-600">
-                  Translate confusing medical shorthand into concise, empathetic educational summaries powered by Gemini 1.5 Flash.
-                </p>
-              </CardContent>
-            </Card>
-
-            <Card className="rounded-2xl border-slate-200 bg-white hover:border-blue-300 hover:shadow-md transition-all">
-              <CardContent className="p-6">
-                <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-blue-50 text-blue-600 mb-5 shadow-xs">
-                  <Stethoscope className="h-6 w-6" />
-                </div>
-                <h3 className="text-base font-bold text-slate-900">Doctor Checklists</h3>
-                <p className="mt-2 text-xs leading-relaxed text-slate-600">
-                  Automatically compiles an interactive checklist of high-yield questions for your next clinic visit based on flagged findings.
-                </p>
-              </CardContent>
-            </Card>
-
-            <Card className="rounded-2xl border-slate-200 bg-white hover:border-blue-300 hover:shadow-md transition-all">
-              <CardContent className="p-6">
-                <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-blue-50 text-blue-600 mb-5 shadow-xs">
-                  <Lock className="h-6 w-6" />
-                </div>
-                <h3 className="text-base font-bold text-slate-900">Strict Data Privacy</h3>
-                <p className="mt-2 text-xs leading-relaxed text-slate-600">
-                  Zero permanent raw file storage. Document buffers are wiped immediately upon confirmation of extracted biomarker data.
-                </p>
-              </CardContent>
-            </Card>
-          </div>
-        </div>
-      </section>
-
-      {/* ── Supported Diagnostic Panels ─────────────────────────────────── */}
-      <section id="supported-reports" className="py-20 bg-white">
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-          <div className="text-center max-w-3xl mx-auto">
-            <h2 className="text-xs font-extrabold uppercase tracking-wider text-blue-600">
-              Full Spectrum Diagnostic Coverage
-            </h2>
-            <p className="mt-2 text-3xl font-extrabold tracking-tight text-slate-900 sm:text-4xl">
-              Analyze Blood, Urine, and Organ Panels Separately
-            </p>
-            <p className="mt-3 text-sm text-slate-600">
-              Each test category operates with specialized clinical ranges and isolated test suites.
-            </p>
-          </div>
-
-          <div className="mt-12 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-            {SUPPORTED_PANELS.map((panel, idx) => (
-              <Card key={idx} className="rounded-2xl border-slate-200 bg-white hover:border-blue-300 hover:shadow-md transition-all">
-                <CardContent className="p-6">
-                  <div className="flex items-center justify-between mb-3">
-                    <Badge variant="outline" className="border-blue-200 bg-blue-50 text-blue-700 font-bold text-[11px]">
-                      {panel.badge}
-                    </Badge>
-                  </div>
-                  <h3 className="text-base font-bold text-slate-900">{panel.name}</h3>
-                  <p className="mt-2 text-xs leading-relaxed text-slate-500">{panel.description}</p>
-                  <div className="mt-4 flex flex-wrap gap-1.5">
-                    {panel.markers.map((marker, mIdx) => (
-                      <span key={mIdx} className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-700">
-                        {marker}
-                      </span>
-                    ))}
-                  </div>
-                </CardContent>
-              </Card>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* ── FAQ Section ─────────────────────────────────────────────────── */}
-      <section id="faq" className="py-20 bg-slate-50 border-t border-slate-200">
-        <div className="mx-auto max-w-4xl px-4 sm:px-6 lg:px-8">
-          <div className="text-center">
-            <h2 className="text-xs font-extrabold uppercase tracking-wider text-blue-600">
-              Got Questions?
-            </h2>
-            <p className="mt-2 text-3xl font-extrabold tracking-tight text-slate-900 sm:text-4xl">
-              Frequently Asked Questions
-            </p>
-          </div>
-
-          <div className="mt-12">
-            <Accordion type="single" collapsible className="w-full">
-              {FAQS.map((faq, idx) => (
-                <AccordionItem key={idx} value={`item-${idx}`} className="border-b border-slate-200 py-2">
-                  <AccordionTrigger className="text-left font-bold text-slate-900 hover:text-blue-600 text-sm">
-                    {faq.q}
-                  </AccordionTrigger>
-                  <AccordionContent className="text-xs leading-relaxed text-slate-600">
-                    {faq.a}
-                  </AccordionContent>
-                </AccordionItem>
-              ))}
-            </Accordion>
-          </div>
-        </div>
-      </section>
-
-      {/* ── Clinical Notice ────────────────────────────────────────────── */}
-      <section className="bg-amber-50/90 border-y border-amber-200 py-6">
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-          <div className="flex items-start gap-3">
-            <AlertCircle className="h-5 w-5 text-amber-700 mt-0.5 shrink-0" />
-            <div>
-              <p className="text-xs font-bold uppercase tracking-wider text-amber-900">
-                Clinical Educational Notice
-              </p>
-              <p className="mt-1 text-xs leading-relaxed text-amber-800">
-                LabReport AI is strictly for informational and educational purposes. It does not provide medical diagnoses, treatment plans, prescriptions, or clinical decision support. Always consult a qualified physician or healthcare provider regarding any diagnostic test results or medical condition.
-              </p>
+        <section id="how-it-works" className="border-y border-slate-200 bg-page-bg py-16 sm:py-20">
+          <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+            <div className="mx-auto max-w-2xl text-center"><p className="text-xs font-bold uppercase tracking-[.16em] text-primary-700">A simple workflow</p><h2 className="mt-3 text-3xl font-bold tracking-tight text-navy-900 sm:text-4xl">From report to clearer questions</h2><p className="mt-4 text-base leading-7 text-slate-600">You stay in control at every step.</p></div>
+            <div className="mt-11 grid gap-5 md:grid-cols-3">
+              {steps.map((step, index) => <motion.article
+                key={step.title}
+                initial={{ opacity: 0, y: 16 }}
+                whileInView={{ opacity: 1, y: 0 }}
+                viewport={{ once: true, amount: 0.25 }}
+                transition={{ duration: 0.45, delay: index * 0.08, ease: "easeOut" }}
+                whileHover={{ y: -4 }}
+                className="rounded-2xl border border-slate-200 bg-white p-6 shadow-card transition-shadow hover:shadow-card-hover sm:p-7"
+              >
+                <div className="flex items-center justify-between"><span className="text-xs font-bold tracking-[.14em] text-primary-700">0{index + 1}</span><span className="flex h-11 w-11 items-center justify-center rounded-xl bg-primary-50 text-primary-700"><step.icon aria-hidden="true" className="h-5 w-5" /></span></div>
+                <h3 className="mt-5 text-lg font-bold text-navy-900">{step.title}</h3><p className="mt-2 text-sm leading-6 text-slate-600">{step.text}</p>
+              </motion.article>)}
             </div>
           </div>
-        </div>
-      </section>
+        </section>
 
-      {/* ── Footer ──────────────────────────────────────────────────────── */}
-      <footer className="bg-[#0d131f] text-slate-400 py-12 border-t border-[#1a2233]">
+        <section id="what-we-support" className="py-16 sm:py-20">
+          <div className="mx-auto grid max-w-7xl gap-8 px-4 sm:px-6 lg:grid-cols-[.8fr_.75fr_1.45fr] lg:items-center lg:gap-6 lg:px-8">
+            <div><p className="text-xs font-bold uppercase tracking-[.16em] text-primary-700">Built around your report</p><h2 className="mt-3 text-3xl font-bold tracking-tight text-navy-900 sm:text-4xl">Review common lab panels in one place</h2><p className="mt-4 max-w-lg text-base leading-7 text-slate-600">Start with a report category or upload your own file. Check each extracted value before it is compared.</p><Button asChild className="mt-7"><Link href="/signup">Get started <ArrowRight aria-hidden="true" className="h-4 w-4" /></Link></Button></div>
+            <figure className="relative isolate aspect-[3/2] overflow-hidden rounded-3xl bg-navy-900 shadow-[0_20px_56px_rgba(11,31,58,.16)] lg:aspect-[2/3]">
+              <Image src={reviewPhoto} alt="A laboratory professional reviewing samples at a computer" fill sizes="(max-width: 1024px) 100vw, 25vw" className="object-cover" />
+              <div aria-hidden="true" className="absolute inset-0 bg-gradient-to-t from-navy-900/85 via-navy-900/10 to-transparent" />
+              <figcaption className="absolute inset-x-0 bottom-0 p-5 text-white sm:p-6">
+                <span className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-3 py-1.5 text-xs font-semibold backdrop-blur"><ShieldCheck aria-hidden="true" className="h-4 w-4 text-teal-200" />Review before comparison</span>
+                <p className="mt-3 max-w-xs text-sm leading-6 text-white/85">Confirm each extracted value and printed range before viewing results.</p>
+              </figcaption>
+            </figure>
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">{REPORT_CATEGORIES.map((category, index) => {
+              const CategoryIcon = CATEGORY_ICONS[category.id];
+              const next = `/upload?type=${category.id}`;
+              return <Link key={category.id} href={`/signup?next=${encodeURIComponent(next)}`} style={{ animationDelay: `${index * 35}ms` }} className="group flex min-h-[118px] animate-fade-up flex-col justify-between rounded-2xl border border-slate-200 bg-white p-4 shadow-card transition-all duration-200 hover:-translate-y-1 hover:border-primary-200 hover:shadow-card-hover focus-visible:outline-primary-700">
+                <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary-50 text-primary-700 transition-colors group-hover:bg-primary-700 group-hover:text-white"><CategoryIcon aria-hidden="true" className="h-4 w-4" /></span>
+                <span><span className="block text-sm font-semibold leading-5 text-slate-800">{category.label}</span><span className="mt-1 block text-[11px] leading-4 text-slate-500">{category.detail}</span></span>
+              </Link>;
+            })}</div>
+          </div>
+        </section>
+
+        <section id="safety" className="bg-navy-900 py-16 text-white sm:py-20">
+          <div className="mx-auto grid max-w-7xl gap-10 px-4 sm:px-6 lg:grid-cols-[.8fr_1.2fr] lg:items-center lg:px-8">
+            <div><span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-white/10 text-teal-200"><ShieldCheck aria-hidden="true" className="h-6 w-6" /></span><h2 className="mt-5 text-3xl font-bold tracking-tight sm:text-4xl">Information with clear boundaries</h2></div>
+            <div className="max-w-2xl"><p className="text-base leading-7 text-white/80">MedReport Interpreter helps explain report terms and compare values with the ranges printed on your report. A flag is a comparison result; your clinician can help interpret what it means for you.</p><div className="mt-6 flex flex-wrap gap-3 text-sm text-white/85"><span className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/5 px-3 py-2"><CheckCircle2 aria-hidden="true" className="h-4 w-4 text-teal-200" />You review extracted values</span><span className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/5 px-3 py-2"><LockKeyhole aria-hidden="true" className="h-4 w-4 text-teal-200" />Source file removed after confirmation</span></div></div>
+          </div>
+        </section>
+
+        <section id="faq" className="py-16 sm:py-20">
+          <div className="mx-auto grid max-w-7xl gap-10 px-4 sm:px-6 lg:grid-cols-[.65fr_1.35fr] lg:px-8">
+            <div><p className="text-xs font-bold uppercase tracking-[.16em] text-primary-700">Helpful details</p><h2 className="mt-3 text-3xl font-bold tracking-tight text-navy-900 sm:text-4xl">Frequently asked questions</h2><p className="mt-4 text-base leading-7 text-slate-600">A little more about how report review works.</p></div>
+            <Accordion type="single" collapsible className="w-full">{faqs.map(([question, answer]) => <AccordionItem key={question} value={question} className="border-slate-200"><AccordionTrigger className="py-5 text-left text-base font-semibold text-slate-800 hover:text-primary-700">{question}</AccordionTrigger><AccordionContent className="max-w-3xl text-sm leading-7 text-slate-600">{answer}</AccordionContent></AccordionItem>)}</Accordion>
+          </div>
+        </section>
+      </main>
+
+      <footer className="bg-navy-950 py-10 text-white">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-          <div className="flex flex-col md:flex-row items-center justify-between gap-6 border-b border-slate-800 pb-8">
-            <div className="flex items-center gap-3">
-              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-600">
-                <Sparkles className="h-5 w-5 text-white" />
-              </div>
-              <span className="text-lg font-extrabold text-white">LabReport AI</span>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-6 text-xs font-semibold">
-              <Link href="/login" className="hover:text-white transition-colors">Sign In</Link>
-              <Link href="/signup" className="hover:text-white transition-colors">Create Account</Link>
-              <a href="#features" className="hover:text-white transition-colors">Features</a>
-              <a href="#supported-reports" className="hover:text-white transition-colors">Supported Panels</a>
-            </div>
-          </div>
-
-          <div className="mt-8 flex flex-col md:flex-row items-center justify-between gap-4 text-xs">
-            <p>© 2025 LabReport AI. Engineered for healthcare clarity and patient advocacy.</p>
-            <div className="flex items-center gap-2 text-slate-500">
-              <ShieldCheck className="h-4 w-4 text-emerald-500" />
-              <span>HIPAA-Conscious Ephemeral File Handling</span>
-            </div>
-          </div>
+          <div className="flex flex-col gap-8 border-b border-white/10 pb-8 md:flex-row md:items-center md:justify-between"><Brand tone="light" /><nav aria-label="Footer navigation" className="flex flex-wrap gap-x-6 gap-y-3 text-sm text-white/75"><Link href="/login" className="hover:text-white">Log in</Link><Link href="/signup" className="hover:text-white">Create account</Link><a href="#how-it-works" className="hover:text-white">How it works</a><a href="#faq" className="hover:text-white">FAQ</a></nav></div>
+          <div className="flex flex-col gap-4 pt-6 text-xs leading-5 text-white/65 sm:flex-row sm:items-end sm:justify-between"><p className="max-w-2xl">Educational information only. This is not a diagnosis. Please discuss your results with your doctor.</p><p className="max-w-2xl shrink-0">Photos: <a className="underline underline-offset-2 hover:text-white" href="https://www.pexels.com/photo/female-medical-practitioner-looking-at-test-tubes-samples-8442499/" target="_blank" rel="noreferrer">Pavel Danilyuk (hero)</a>, <a className="underline underline-offset-2 hover:text-white" href="https://www.pexels.com/photo/scientist-using-a-computer-and-test-tubes-in-a-laboratory-8442514/" target="_blank" rel="noreferrer">Pavel Danilyuk (review)</a>, <a className="underline underline-offset-2 hover:text-white" href="https://www.pexels.com/photo/medical-technologist-looking-at-a-computer-monitor-9574503/" target="_blank" rel="noreferrer">Tima Miroshnichenko</a> / Pexels, and <a className="underline underline-offset-2 hover:text-white" href="https://unsplash.com/photos/scientist-in-lab-coat-examines-sample-in-laboratory-tRCkU4kmkAg" target="_blank" rel="noreferrer">U.S. Navy / Unsplash (dashboard).</a></p></div>
         </div>
       </footer>
     </div>

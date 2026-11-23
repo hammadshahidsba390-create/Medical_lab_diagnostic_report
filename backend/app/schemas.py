@@ -119,6 +119,12 @@ class ConsentRequest(BaseModel):
         return v
 
 
+class ClerkSyncRequest(BaseModel):
+    clerk_id: str
+    email: str
+    name: str | None = None
+
+
 # ── Reports ───────────────────────────────────────────────────────────────────
 
 class ReportRow(BaseModel):
@@ -169,6 +175,7 @@ class ResultItem(BaseModel):
 class ReportDetail(BaseModel):
     id: str
     report_type: str
+    category: str = "other"
     status: ReportStatus
     overall_status: OverallStatus
     results: list[ResultItem]
@@ -183,6 +190,7 @@ class ReportDetail(BaseModel):
 class ReportListItem(BaseModel):
     id: str
     report_type: str
+    category: str = "other"
     filename: str | None = None
     user_id: str | None = None
     status: ReportStatus

@@ -17,6 +17,9 @@ import {
   Droplets,
   FlaskConical,
   Eye,
+  Plus,
+  X,
+  Sparkles,
 } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
 import { StatusBadge } from "@/components/StatusBadge";
@@ -26,12 +29,21 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/com
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useAuth } from "@/providers/AuthProvider";
-import { getAdminStats, getAdminFeedback, listReports } from "@/lib/api";
+import {
+  getAdminStats,
+  getAdminFeedback,
+  listReports,
+  getAdminBiomarkers,
+  createBiomarker,
+  deleteBiomarker,
+  type BiomarkerItem,
+} from "@/lib/api";
 import type { ReportListItem } from "@/types";
 
 interface FeedbackItem {
   id?: string;
   user_id: string;
+  user_email?: string;
   category: string;
   message: string;
   created_at?: string;
@@ -50,10 +62,30 @@ export default function AdminPage() {
   const [stats, setStats] = useState<AdminData | null>(null);
   const [feedback, setFeedback] = useState<FeedbackItem[]>([]);
   const [allReports, setAllReports] = useState<ReportListItem[]>([]);
+  const [biomarkers, setBiomarkers] = useState<BiomarkerItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [catalogSearch, setCatalogSearch] = useState("");
   const [reportSearch, setReportSearch] = useState("");
+
+  // Add Biomarker Modal State
+  const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [addSuccessMsg, setAddSuccessMsg] = useState<string | null>(null);
+  const [addErrorMsg, setAddErrorMsg] = useState<string | null>(null);
+
+  // Delete Biomarker Modal State
+  const [biomarkerToDelete, setBiomarkerToDelete] = useState<BiomarkerItem | null>(null);
+  const [isDeletingBiomarker, setIsDeletingBiomarker] = useState(false);
+  const [deleteBioError, setDeleteBioError] = useState<string | null>(null);
+  const [deleteBioSuccess, setDeleteBioSuccess] = useState<string | null>(null);
+
+  const [formName, setFormName] = useState("");
+  const [formCategory, setFormCategory] = useState("Cardiac");
+  const [formUnit, setFormUnit] = useState("");
+  const [formAliases, setFormAliases] = useState("");
+  const [formDescription, setFormDescription] = useState("");
+  const [formSourceUrl, setFormSourceUrl] = useState("");
 
   const loadAdminTelemetry = async () => {
     if (!token) return;
@@ -61,23 +93,103 @@ export default function AdminPage() {
     setError(null);
 
     try {
-      const [statsData, fbData, reportsData] = await Promise.all([
+      const [statsData, fbData, reportsData, bioData] = await Promise.all([
         getAdminStats<AdminData>(token),
         getAdminFeedback<{ feedback: FeedbackItem[] }>(token),
         listReports(token, 1, "all"),
+        getAdminBiomarkers(token).catch(() => ({ biomarkers: [], total: 0 })),
       ]);
       setStats(statsData);
       setFeedback(fbData.feedback || []);
-      setAllReports((reportsData as any).reports || []);
-    } catch (err: any) {
-      setError(err.message || "Access denied. Administrator permissions required.");
+      setAllReports(reportsData.reports || []);
+      setBiomarkers(bioData.biomarkers || []);
+    } catch (err: unknown) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Access denied. Administrator permissions required.",
+      );
     } finally {
       setIsLoading(false);
     }
   };
 
+  const handleCreateBiomarker = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!token || !formName.trim()) return;
+    setIsSubmitting(true);
+    setAddErrorMsg(null);
+    setAddSuccessMsg(null);
+
+    try {
+      const aliasList = formAliases
+        .split(/[,;\n]/)
+        .map((a) => a.trim())
+        .filter(Boolean);
+
+      const res = await createBiomarker(
+        {
+          name: formName.trim(),
+          category: formCategory.trim() || "General",
+          unit: formUnit.trim(),
+          description: formDescription.trim(),
+          source_url: formSourceUrl.trim(),
+          aliases: aliasList.length > 0 ? aliasList : [formName.trim()],
+        },
+        token
+      );
+
+      setAddSuccessMsg(`"${res.biomarker?.name || formName}" added successfully to catalog!`);
+      // Reload biomarkers
+      const updated = await getAdminBiomarkers(token);
+      setBiomarkers(updated.biomarkers || []);
+
+      // Reset fields
+      setFormName("");
+      setFormUnit("");
+      setFormAliases("");
+      setFormDescription("");
+      setFormSourceUrl("");
+
+      setTimeout(() => {
+        setIsAddModalOpen(false);
+        setAddSuccessMsg(null);
+      }, 1200);
+    } catch (err: unknown) {
+      setAddErrorMsg(err instanceof Error ? err.message : "Failed to add biomarker.");
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleDeleteBiomarker = async () => {
+    if (!token || !biomarkerToDelete) return;
+    setIsDeletingBiomarker(true);
+    setDeleteBioError(null);
+    setDeleteBioSuccess(null);
+
+    try {
+      await deleteBiomarker(biomarkerToDelete.id, token);
+      setDeleteBioSuccess(`"${biomarkerToDelete.name}" removed from normalizer catalog.`);
+      // Reload biomarkers
+      const updated = await getAdminBiomarkers(token);
+      setBiomarkers(updated.biomarkers || []);
+
+      setTimeout(() => {
+        setBiomarkerToDelete(null);
+        setDeleteBioSuccess(null);
+      }, 900);
+    } catch (err: unknown) {
+      setDeleteBioError(err instanceof Error ? err.message : "Failed to remove biomarker.");
+    } finally {
+      setIsDeletingBiomarker(false);
+    }
+  };
+
   useEffect(() => {
     if (!authLoading && token) {
+      // Fetching telemetry from an effect is intentional; the request updates loading state.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       loadAdminTelemetry();
     }
   }, [authLoading, token]);
@@ -91,6 +203,17 @@ export default function AdminPage() {
     const totalFlagged = allReports.reduce((s, r) => s + (r.flagged_count || 0), 0);
     return { total, deleted, active, totalBiomarkers, totalFlagged };
   }, [allReports]);
+
+  const filteredBiomarkers = useMemo(() => {
+    if (!catalogSearch.trim()) return biomarkers;
+    const q = catalogSearch.toLowerCase();
+    return biomarkers.filter(
+      (b) =>
+        b.name.toLowerCase().includes(q) ||
+        (b.category || "").toLowerCase().includes(q) ||
+        (b.aliases || []).some((a) => a.toLowerCase().includes(q))
+    );
+  }, [biomarkers, catalogSearch]);
 
   if (!authLoading && !isAdmin) {
     return (
@@ -112,10 +235,6 @@ export default function AdminPage() {
       </AppShell>
     );
   }
-
-  const filteredBiomarkers = (stats?.top_biomarkers || []).filter((b) =>
-    b.name.toLowerCase().includes(catalogSearch.toLowerCase())
-  );
 
   const filteredReports = allReports.filter((r) =>
     (r.filename || r.report_type || "").toLowerCase().includes(reportSearch.toLowerCase())
@@ -294,7 +413,7 @@ export default function AdminPage() {
                         <td className="py-3 px-4 text-[11px]">
                           <span className="font-semibold text-slate-800">{r.result_count || 0}</span>
                           {(r.flagged_count || 0) > 0 && (
-                            <span className="ml-1 text-red-500 font-bold">({r.flagged_count} ⚠)</span>
+                            <span className="ml-1 font-bold text-amber-800">({r.flagged_count} flagged)</span>
                           )}
                         </td>
                         <td className="py-3 px-4">
@@ -325,45 +444,140 @@ export default function AdminPage() {
             <Card className="border-slate-200 bg-white shadow-sm">
               <CardHeader className="flex flex-col sm:flex-row sm:items-center sm:justify-between pb-3 gap-2">
                 <div>
-                  <CardTitle className="text-base font-bold text-slate-900">
-                    Normalizer Biomarker Catalog
-                  </CardTitle>
+                  <div className="flex items-center gap-2">
+                    <CardTitle className="text-base font-bold text-slate-900">
+                      Normalizer Biomarker Catalog
+                    </CardTitle>
+                    <Badge variant="outline" className="text-[10px] bg-blue-50 text-blue-700 border-blue-200 font-bold">
+                      {biomarkers.length} Tests
+                    </Badge>
+                  </div>
                   <CardDescription className="text-xs text-slate-500">
-                    Deterministic alias mapping across lab nomenclature
+                    Dynamic alias mapping — new tests recognized instantly without code changes
                   </CardDescription>
                 </div>
-                <div className="relative w-48">
-                  <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-                  <input
-                    type="text"
-                    value={catalogSearch}
-                    onChange={(e) => setCatalogSearch(e.target.value)}
-                    placeholder="Search catalog..."
-                    className="h-8 w-full rounded-md border border-slate-200 bg-slate-50 pl-8 pr-2 text-xs"
-                  />
+                <div className="flex items-center gap-2">
+                  <div className="relative w-40">
+                    <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                    <input
+                      type="text"
+                      value={catalogSearch}
+                      onChange={(e) => setCatalogSearch(e.target.value)}
+                      placeholder="Search tests..."
+                      className="h-8 w-full rounded-md border border-slate-200 bg-slate-50 pl-8 pr-2 text-xs"
+                    />
+                  </div>
+                  <Button
+                    size="sm"
+                    onClick={() => {
+                      setIsAddModalOpen(true);
+                      setAddErrorMsg(null);
+                      setAddSuccessMsg(null);
+                    }}
+                    className="h-8 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold px-2.5 shadow-xs"
+                  >
+                    <Plus className="mr-1 h-3.5 w-3.5" /> Add Test
+                  </Button>
                 </div>
               </CardHeader>
 
               <CardContent className="pt-1">
                 {isLoading ? (
                   <div className="space-y-2 p-2">
-                    <Skeleton className="h-10 w-full" />
-                    <Skeleton className="h-10 w-full" />
-                    <Skeleton className="h-10 w-full" />
+                    <Skeleton className="h-14 w-full" />
+                    <Skeleton className="h-14 w-full" />
+                    <Skeleton className="h-14 w-full" />
                   </div>
                 ) : filteredBiomarkers.length === 0 ? (
-                  <p className="text-xs text-slate-500 py-6 text-center">No biomarkers matching search.</p>
+                  <div className="py-8 text-center text-xs text-slate-400 space-y-2">
+                    <p>No biomarkers matching &ldquo;{catalogSearch}&rdquo;.</p>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setIsAddModalOpen(true)}
+                      className="text-xs text-blue-600 border-blue-200"
+                    >
+                      <Plus className="mr-1 h-3.5 w-3.5" /> Add &ldquo;{catalogSearch}&rdquo; as a new test
+                    </Button>
+                  </div>
                 ) : (
-                  <div className="grid gap-2 sm:grid-cols-2 max-h-96 overflow-y-auto pr-1">
-                    {filteredBiomarkers.map((b, idx) => (
+                  <div className="grid gap-2 sm:grid-cols-2 max-h-[480px] overflow-y-auto pr-1">
+                    {filteredBiomarkers.map((b) => (
                       <div
-                        key={idx}
-                        className="rounded-lg border border-slate-200 bg-slate-50/70 p-3 hover:bg-white hover:border-blue-300 transition-colors"
+                        key={b.id || b.name}
+                        className="rounded-lg border border-slate-200 bg-slate-50/70 p-3 hover:bg-white hover:border-blue-300 transition-colors flex flex-col justify-between"
                       >
-                        <p className="font-bold text-xs text-slate-900">{b.name}</p>
-                        <div className="flex items-center justify-between mt-1.5 text-[11px] text-slate-500">
-                          <span className="capitalize">{b.category || "General"}</span>
-                          <span className="font-mono text-blue-600 font-semibold">{b.count || 0} hits</span>
+                        <div>
+                          <div className="flex items-start justify-between gap-1">
+                            <p className="font-bold text-xs text-slate-900 leading-tight">{b.name}</p>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <span className="inline-flex items-center rounded px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider bg-slate-200/80 text-slate-700">
+                                {b.category || "General"}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setBiomarkerToDelete(b);
+                                  setDeleteBioError(null);
+                                  setDeleteBioSuccess(null);
+                                }}
+                                title={`Remove "${b.name}" from catalog`}
+                                aria-label={`Remove ${b.name} from catalog`}
+                                className="rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-600 transition-colors cursor-pointer"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                          {b.unit && (
+                            <p className="text-[10px] text-slate-500 mt-0.5 font-mono">
+                              Unit: <span className="font-semibold text-slate-700">{b.unit}</span>
+                            </p>
+                          )}
+                          {b.description && (
+                            <p className="text-[11px] text-slate-500 mt-1 line-clamp-2 leading-relaxed">
+                              {b.description}
+                            </p>
+                          )}
+                        </div>
+
+                        <div className="mt-2.5 pt-2 border-t border-slate-200/60 flex items-center justify-between gap-2">
+                          <div className="flex flex-wrap gap-1 items-center min-w-0">
+                            {b.aliases && b.aliases.length > 0 ? (
+                              <>
+                                {b.aliases.slice(0, 3).map((alias, i) => (
+                                  <span
+                                    key={i}
+                                    className="inline-flex rounded bg-blue-50 px-1.5 py-0.5 text-[9px] font-medium text-blue-700 truncate max-w-[100px]"
+                                  >
+                                    {alias}
+                                  </span>
+                                ))}
+                                {b.aliases.length > 3 && (
+                                  <span className="text-[9px] text-slate-400 self-center">
+                                    +{b.aliases.length - 3}
+                                  </span>
+                                )}
+                              </>
+                            ) : (
+                              <span className="text-[10px] text-slate-400 italic">No aliases</span>
+                            )}
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setBiomarkerToDelete(b);
+                              setDeleteBioError(null);
+                              setDeleteBioSuccess(null);
+                            }}
+                            title={`Remove "${b.name}" from catalog`}
+                            aria-label={`Remove ${b.name} from catalog`}
+                            className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[10px] font-semibold text-red-600 bg-red-50/50 hover:bg-red-100 hover:text-red-700 border border-red-200/80 transition-all shrink-0 cursor-pointer"
+                          >
+                            <Trash2 className="h-3 w-3" />
+                            Remove
+                          </button>
                         </div>
                       </div>
                     ))}
@@ -399,18 +613,43 @@ export default function AdminPage() {
                   <div className="space-y-3 max-h-96 overflow-y-auto pr-1">
                     {feedback.map((item, idx) => (
                       <div
-                        key={idx}
-                        className="rounded-lg border border-slate-200 bg-slate-50/80 p-3.5 space-y-1.5"
+                        key={item.id || idx}
+                        className="rounded-xl border border-slate-200 bg-slate-50/80 p-3.5 space-y-2 hover:bg-white hover:border-slate-300 transition-all shadow-2xs"
                       >
                         <div className="flex items-center justify-between text-xs">
-                          <span className="font-bold text-slate-900 capitalize">
-                            {item.category?.replace(/_/g, " ") || "Feedback"}
-                          </span>
-                          <span className="text-[10px] text-slate-400 font-mono">
-                            User {item.user_id?.slice(0, 6)}...
+                          <div className="flex items-center gap-1.5">
+                            <span className="font-bold text-slate-900 capitalize text-xs">
+                              {item.category?.replace(/_/g, " ") || "Feedback"}
+                            </span>
+                            <span className="inline-flex items-center rounded px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider bg-white border border-slate-200 text-slate-700">
+                              {item.category === "clinical_accuracy"
+                                ? "Accuracy"
+                                : item.category === "explanation_clarity"
+                                ? "AI Clarity"
+                                : item.category === "missing_biomarker"
+                                ? "Catalog Gap"
+                                : item.category === "checklist_feedback"
+                                ? "Checklist"
+                                : "General"}
+                            </span>
+                          </div>
+                          <span className="text-[10px] text-slate-400">
+                            {item.created_at
+                              ? new Date(item.created_at).toLocaleDateString(undefined, {
+                                  month: "short",
+                                  day: "numeric",
+                                  hour: "2-digit",
+                                  minute: "2-digit",
+                                })
+                              : "Recent"}
                           </span>
                         </div>
-                        <p className="text-xs text-slate-600 leading-relaxed">{item.message}</p>
+                        <p className="text-xs text-slate-700 leading-relaxed font-normal bg-white p-2.5 rounded-lg border border-slate-100">
+                          &ldquo;{item.message}&rdquo;
+                        </p>
+                        <div className="flex items-center justify-between text-[10px] text-slate-500 font-mono">
+                          <span>User: <strong>{item.user_email || `User ${item.user_id?.slice(0, 8)}...`}</strong></span>
+                        </div>
                       </div>
                     ))}
                   </div>
@@ -436,6 +675,237 @@ export default function AdminPage() {
         {/* Clinical Disclaimer */}
         <DisclaimerBanner />
       </div>
+
+      {/* ── Add Biomarker Modal ────────────────────────────────────── */}
+      {isAddModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4 animate-in fade-in duration-200">
+          <div className="relative w-full max-w-lg rounded-2xl bg-white p-6 shadow-2xl border border-slate-200 space-y-5">
+            {/* Modal Header */}
+            <div className="flex items-start justify-between pb-3 border-b border-slate-100">
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-50 text-blue-600">
+                  <FlaskConical className="h-5 w-5" />
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-slate-900">Add New Lab Test</h3>
+                  <p className="text-xs text-slate-500">
+                    Instantly recognized by normalizer for all future lab report uploads
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsAddModalOpen(false)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {addErrorMsg && (
+              <div className="flex items-center gap-2 rounded-xl bg-red-50 p-3 text-xs font-semibold text-red-700 border border-red-200">
+                <AlertTriangle className="h-4 w-4 shrink-0" />
+                <span>{addErrorMsg}</span>
+              </div>
+            )}
+
+            {addSuccessMsg && (
+              <div className="flex items-center gap-2 rounded-xl bg-emerald-50 p-3 text-xs font-semibold text-emerald-700 border border-emerald-200">
+                <CheckCircle2 className="h-4 w-4 shrink-0" />
+                <span>{addSuccessMsg}</span>
+              </div>
+            )}
+
+            <form onSubmit={handleCreateBiomarker} className="space-y-4">
+              {/* Test Name */}
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Canonical Test Name <span className="text-red-500">*</span>
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={formName}
+                  onChange={(e) => setFormName(e.target.value)}
+                  placeholder="e.g. D-Dimer, Cardiac Troponin I, Ferritin"
+                  className="h-9 w-full rounded-lg border border-slate-300 bg-white px-3 text-xs text-slate-900 focus:border-blue-500 focus:outline-hidden focus:ring-1 focus:ring-blue-500"
+                />
+              </div>
+
+              {/* Category & Unit */}
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Category
+                  </label>
+                  <select
+                    value={formCategory}
+                    onChange={(e) => setFormCategory(e.target.value)}
+                    className="h-9 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-xs text-slate-900 focus:border-blue-500 focus:outline-hidden"
+                  >
+                    <option value="Cardiac">Cardiac</option>
+                    <option value="Coagulation">Coagulation</option>
+                    <option value="Iron Study">Iron Study</option>
+                    <option value="CBC">CBC / Hematology</option>
+                    <option value="Metabolic">Metabolic / Kidney</option>
+                    <option value="Lipid Profile">Lipid Profile</option>
+                    <option value="Liver Function">Liver Function</option>
+                    <option value="Urinalysis">Urinalysis</option>
+                    <option value="Thyroid">Thyroid / Hormones</option>
+                    <option value="General">General</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Default Unit
+                  </label>
+                  <input
+                    type="text"
+                    value={formUnit}
+                    onChange={(e) => setFormUnit(e.target.value)}
+                    placeholder="e.g. ng/mL, ug/L, mg/dL"
+                    className="h-9 w-full rounded-lg border border-slate-300 bg-white px-3 text-xs text-slate-900 focus:border-blue-500 focus:outline-hidden"
+                  />
+                </div>
+              </div>
+
+              {/* Aliases */}
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-0.5">
+                  Report Aliases / Variations
+                </label>
+                <p className="text-[11px] text-slate-400 mb-1.5">
+                  Comma-separated variations that printed lab reports might call this test.
+                </p>
+                <input
+                  type="text"
+                  value={formAliases}
+                  onChange={(e) => setFormAliases(e.target.value)}
+                  placeholder="e.g. D-Dimer, D Dimer, FDP, Fibrin D-dimer"
+                  className="h-9 w-full rounded-lg border border-slate-300 bg-white px-3 text-xs text-slate-900 focus:border-blue-500 focus:outline-hidden"
+                />
+              </div>
+
+              {/* Description */}
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Clinical Description
+                </label>
+                <textarea
+                  rows={2}
+                  value={formDescription}
+                  onChange={(e) => setFormDescription(e.target.value)}
+                  placeholder="e.g. Evaluates blood clotting or deep vein thrombosis (DVT)..."
+                  className="w-full rounded-lg border border-slate-300 bg-white p-2.5 text-xs text-slate-900 focus:border-blue-500 focus:outline-hidden"
+                />
+              </div>
+
+              {/* Action Buttons */}
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setIsAddModalOpen(false)}
+                  disabled={isSubmitting}
+                  className="text-xs"
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="submit"
+                  size="sm"
+                  disabled={isSubmitting || !formName.trim()}
+                  className="bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold px-4"
+                >
+                  {isSubmitting ? "Saving..." : "Save Test to Catalog"}
+                </Button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ── Remove Biomarker Confirmation Modal ───────────────────── */}
+      {biomarkerToDelete && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4 animate-in fade-in duration-200">
+          <div className="relative w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl border border-slate-200 space-y-4">
+            <div className="flex items-start justify-between pb-3 border-b border-slate-100">
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-red-50 text-red-600">
+                  <Trash2 className="h-5 w-5" />
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-slate-900">Remove from Catalog</h3>
+                  <p className="text-xs text-slate-500">Normalizer catalog management</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  if (!isDeletingBiomarker) setBiomarkerToDelete(null);
+                }}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600 cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {deleteBioError && (
+              <div className="flex items-center gap-2 rounded-xl bg-red-50 p-3 text-xs font-semibold text-red-700 border border-red-200">
+                <AlertTriangle className="h-4 w-4 shrink-0" />
+                <span>{deleteBioError}</span>
+              </div>
+            )}
+
+            {deleteBioSuccess && (
+              <div className="flex items-center gap-2 rounded-xl bg-emerald-50 p-3 text-xs font-semibold text-emerald-700 border border-emerald-200">
+                <CheckCircle2 className="h-4 w-4 shrink-0" />
+                <span>{deleteBioSuccess}</span>
+              </div>
+            )}
+
+            <div className="text-xs text-slate-600 space-y-2">
+              <p>
+                Are you sure you want to remove <strong className="text-slate-900 font-semibold">{biomarkerToDelete.name}</strong> from the normalizer catalog?
+              </p>
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-[11px] text-slate-500 space-y-1">
+                <div><span className="font-semibold text-slate-700">Category:</span> {biomarkerToDelete.category || "General"}</div>
+                {biomarkerToDelete.unit && <div><span className="font-semibold text-slate-700">Unit:</span> {biomarkerToDelete.unit}</div>}
+                {biomarkerToDelete.aliases && biomarkerToDelete.aliases.length > 0 && (
+                  <div><span className="font-semibold text-slate-700">Aliases:</span> {biomarkerToDelete.aliases.join(", ")}</div>
+                )}
+              </div>
+              <p className="text-amber-700 text-[11px]">
+                Future lab report extractions will no longer automatically match this canonical biomarker unless re-added.
+              </p>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={isDeletingBiomarker}
+                onClick={() => setBiomarkerToDelete(null)}
+                className="text-xs cursor-pointer"
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                disabled={isDeletingBiomarker}
+                onClick={handleDeleteBiomarker}
+                className="bg-red-600 hover:bg-red-700 text-white text-xs font-semibold cursor-pointer"
+              >
+                {isDeletingBiomarker ? "Removing..." : "Remove Test"}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
     </AppShell>
   );
 }

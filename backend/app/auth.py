@@ -63,23 +63,22 @@ def verify_password(password: str, hashed: str, salt: str) -> bool:
 def _init_fallback_users():
     """Creates default users in memory when no database is available."""
     admin_mail = settings.admin_email.lower().strip()
-    if admin_mail not in _USER_STORE:
-        pw_hash, salt = hash_password(settings.admin_password)
-        _USER_STORE[admin_mail] = {
-            "id": "admin-001",
-            "email": admin_mail,
-            "password_hash": pw_hash,
-            "salt": salt,
-            "role": UserRole.admin,
-            "created_at": datetime.now(timezone.utc),
-        }
+    pw_hash, salt = hash_password(settings.admin_password)
+    _USER_STORE[admin_mail] = {
+        "id": "admin-001",
+        "email": admin_mail,
+        "password_hash": pw_hash,
+        "salt": salt,
+        "role": UserRole.admin,
+        "created_at": datetime.now(timezone.utc),
+    }
     if "demo@labreport.ai" not in _USER_STORE:
-        pw_hash, salt = hash_password("User123!")
+        d_pw_hash, d_salt = hash_password("User123!")
         _USER_STORE["demo@labreport.ai"] = {
             "id": "user-001",
             "email": "demo@labreport.ai",
-            "password_hash": pw_hash,
-            "salt": salt,
+            "password_hash": d_pw_hash,
+            "salt": d_salt,
             "role": UserRole.user,
             "created_at": datetime.now(timezone.utc),
         }
@@ -107,13 +106,12 @@ def _seed_db_users():
             logger.info(f"[AUTH] Seeded {admin_mail} into Supabase")
         else:
             row = res.data[0]
-            # Ensure password and role are updated to match current secret configuration
             sb.table("users").update({
                 "role": "admin",
                 "password_hash": admin_hash,
                 "salt": admin_salt,
             }).eq("id", row["id"]).execute()
-            logger.info(f"[AUTH] Synchronized {admin_mail} admin credentials in Supabase")
+            logger.info(f"[AUTH] Verified and updated administrator account credentials for {admin_mail}")
 
         res_demo = sb.table("users").select("*").eq("email", "demo@labreport.ai").limit(1).execute()
         if not res_demo.data or len(res_demo.data) == 0:
@@ -246,6 +244,29 @@ def create_user(email: str, password: str, role: UserRole = UserRole.user) -> Op
     }
     _USER_STORE[email] = user_record
     return user_record
+
+
+def update_user_password(email: str, password: str) -> bool:
+    """Update a user's password in the active store."""
+    pw_hash, salt = hash_password(password)
+    user_record = _USER_STORE.get(email)
+    if not user_record:
+        return False
+
+    if _USE_DATABASE:
+        try:
+            from app.database import get_supabase
+            get_supabase().table("users").update({
+                "password_hash": pw_hash,
+                "salt": salt,
+            }).eq("email", email).execute()
+        except Exception as exc:
+            logger.error("[AUTH] Database password update failed: %s", exc)
+            return False
+
+    user_record["password_hash"] = pw_hash
+    user_record["salt"] = salt
+    return True
 
 
 # ── FastAPI Dependencies ──────────────────────────────────────────────────────

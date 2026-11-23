@@ -1,8 +1,10 @@
 "use client";
 
-import React, { createContext, useContext, useState, useEffect, useCallback } from "react";
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from "react";
+import { useUser, useClerk } from "@clerk/nextjs";
 import type { UserProfile, UserRole } from "@/types";
 import { API_URL } from "@/lib/supabase";
+import { syncClerkUser } from "@/lib/api";
 
 interface AuthContextType {
   user: UserProfile | null;
@@ -18,9 +20,13 @@ interface AuthContextType {
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
+  const { user: clerkUser, isLoaded: clerkLoaded, isSignedIn: clerkSignedIn } = useUser();
+  const clerk = useClerk();
+
   const [user, setUser] = useState<UserProfile | null>(null);
   const [token, setToken] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const syncingClerkRef = useRef(false);
 
   const login = useCallback((newToken: string, newUser: UserProfile) => {
     localStorage.setItem("auth_token", newToken);
@@ -30,15 +36,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setUser(newUser);
   }, []);
 
-  const logout = useCallback(() => {
+  const logout = useCallback(async () => {
     localStorage.removeItem("auth_token");
     localStorage.removeItem("user_email");
     localStorage.removeItem("user_role");
     localStorage.removeItem("user_name");
     setToken(null);
     setUser(null);
+    try {
+      if (clerkSignedIn) {
+        await clerk.signOut();
+      }
+    } catch {
+      // ignore
+    }
     window.location.href = "/login";
-  }, []);
+  }, [clerk, clerkSignedIn]);
 
   const refreshUser = useCallback(async () => {
     const storedToken = localStorage.getItem("auth_token");
@@ -68,9 +81,60 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  // Sync Clerk user with backend API
   useEffect(() => {
-    refreshUser();
-  }, [refreshUser]);
+    if (!clerkLoaded) return;
+
+    if (!clerkSignedIn || !clerkUser) {
+      localStorage.removeItem("auth_token");
+      localStorage.removeItem("user_email");
+      localStorage.removeItem("user_role");
+      localStorage.removeItem("user_name");
+      setToken(null);
+      setUser(null);
+      setIsLoading(false);
+      return;
+    }
+
+    const email = clerkUser.primaryEmailAddress?.emailAddress;
+    const storedToken = localStorage.getItem("auth_token");
+    const storedEmail = localStorage.getItem("user_email");
+
+    if (email && (!storedToken || storedEmail !== email) && !syncingClerkRef.current) {
+      syncingClerkRef.current = true;
+      setIsLoading(true);
+      syncClerkUser(clerkUser.id, email, clerkUser.fullName || undefined)
+        .then((res) => {
+          login(res.access_token, res.user);
+          if (typeof window !== "undefined") {
+            const path = window.location.pathname;
+            const searchParams = new URLSearchParams(window.location.search);
+            const nextParam = searchParams.get("next");
+
+            if (res.user.role === "admin") {
+              if (path === "/login" || path === "/signup" || path === "/") {
+                window.location.href = nextParam || "/admin";
+              }
+            } else {
+              if (path === "/login" || path === "/signup") {
+                window.location.href = nextParam || "/dashboard";
+              }
+            }
+          }
+        })
+        .catch((err) => {
+          console.error("Clerk sync failed:", err);
+        })
+        .finally(() => {
+          syncingClerkRef.current = false;
+          setIsLoading(false);
+        });
+    } else if (storedToken) {
+      refreshUser();
+    } else {
+      setIsLoading(false);
+    }
+  }, [clerkLoaded, clerkSignedIn, clerkUser, login, refreshUser]);
 
   return (
     <AuthContext.Provider
@@ -97,4 +161,3 @@ export function useAuth() {
   }
   return context;
 }
-

@@ -1,14 +1,19 @@
 """
-Image Extractor using pytesseract and PIL.
+Image Extractor using AI Vision LLM and optional pytesseract / PIL.
 Reads test names, values, units, and reference ranges from images.
 """
 
 from __future__ import annotations
 
 import io
+import logging
 import re
 from typing import Any
 from PIL import Image
+
+from app.extractor.ai_extractor import extract_with_vision
+
+logger = logging.getLogger(__name__)
 
 try:
     import pytesseract
@@ -25,8 +30,17 @@ _ROW_REGEX = re.compile(
 )
 
 
-def extract_from_image(file_bytes: bytes) -> list[dict[str, Any]]:
-    """Extracts candidate rows from an image via OCR."""
+def extract_from_image(file_bytes: bytes, mime_type: str = "image/png") -> list[dict[str, Any]]:
+    """Extracts candidate rows from an image via Vision LLM, falling back to local OCR."""
+    # 1. Primary: High-accuracy AI Vision Extraction (handles photos, angles, low-contrast)
+    try:
+        vision_rows = extract_with_vision(file_bytes, mime_type)
+        if vision_rows:
+            return vision_rows
+    except Exception as e:
+        logger.debug(f"[IMAGE_EXTRACTOR] AI Vision extraction failed: {e}")
+
+    # 2. Secondary fallback: Local Tesseract OCR (if installed)
     if not OCR_AVAILABLE:
         return []
 

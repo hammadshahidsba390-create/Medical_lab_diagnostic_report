@@ -3,9 +3,9 @@ requires = ["setuptools>=68", "wheel"]
 build-backend = "setuptools.backends.legacy:build"
 
 [project]
-name = "labreport-ai-backend"
+name = "medreport-interpreter-backend"
 version = "1.0.0"
-description = "LabReport AI Medical Diagnostic Report Plain-English Decoder API"
+description = "MedReport Interpreter Medical Diagnostic Report Plain-English Decoder API"
 requires-python = ">=3.11"
 readme = "README.md"
 

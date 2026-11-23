@@ -1,1 +1,1 @@
-# LabReport AI Backend App
+# MedReport Interpreter Backend App

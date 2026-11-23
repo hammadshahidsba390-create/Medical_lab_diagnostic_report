@@ -1,5 +1,5 @@
 """
-LabReport AI — FastAPI application entry point.
+MedReport Interpreter — FastAPI application entry point.
 
 Registers all routes, middleware, CORS, rate limiting, and error handling.
 Provides GET /health and mounts /api/v1/* routes.
@@ -12,9 +12,29 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request, Depends
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from slowapi import Limiter, _rate_limit_exceeded_handler
-from slowapi.errors import RateLimitExceeded
-from slowapi.util import get_remote_address
+
+try:
+    from slowapi import Limiter, _rate_limit_exceeded_handler
+    from slowapi.errors import RateLimitExceeded
+    from slowapi.util import get_remote_address
+except ImportError:
+    class RateLimitExceeded(Exception):
+        pass
+
+    class Limiter:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def limit(self, *args, **kwargs):
+            def decorator(f):
+                return f
+            return decorator
+
+    def _rate_limit_exceeded_handler(request: Request, exc: Exception):
+        return JSONResponse(status_code=429, content={"detail": "Rate limit exceeded"})
+
+    def get_remote_address(request: Request) -> str:
+        return "127.0.0.1"
 
 from app.config import settings
 from app.routers import analyze, auth, reports, users, admin
@@ -46,7 +66,7 @@ limiter = Limiter(key_func=get_client_ip, default_limits=["200/minute"])
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     """Startup and shutdown events."""
-    logger.info(f"[START] LabReport AI API - environment: {settings.environment}")
+    logger.info(f"[START] MedReport Interpreter API - environment: {settings.environment}")
     logger.info(f"[AI]    Gemini: {'Configured OK' if settings.gemini_api_key else 'NOT CONFIGURED (mock mode)'}")
     logger.info(f"[EMAIL] Resend: {'Configured OK' if settings.resend_api_key else 'NOT CONFIGURED (console fallback)'}")
 
@@ -66,12 +86,12 @@ async def lifespan(_app: FastAPI):
         set_database_mode(False)
 
     yield
-    logger.info("[STOP]  LabReport AI API shutting down")
+    logger.info("[STOP]  MedReport Interpreter API shutting down")
 
 
 # ── App factory ───────────────────────────────────────────────────────────────
 app = FastAPI(
-    title="LabReport AI API",
+    title="MedReport Interpreter API",
     description=(
         "Medical diagnostic report plain-English decoder. "
         "Educational tool — never diagnoses or recommends treatment."
@@ -133,7 +153,7 @@ async def health_check():
     from app.auth import _USE_DATABASE
     return {
         "status": "ok",
-        "service": "labreport-ai-api",
+        "service": "medreport-interpreter-api",
         "version": "2.0.0",
         "environment": settings.environment,
         "timestamp": datetime.now(timezone.utc).isoformat(),
@@ -149,6 +169,46 @@ app.include_router(auth.router, prefix="/api/v1", tags=["Auth"])
 app.include_router(reports.router, prefix="/api/v1", tags=["Reports"])
 app.include_router(users.router, prefix="/api/v1", tags=["Users"])
 app.include_router(admin.router, prefix="/api/v1", tags=["Admin"])
+
+
+@app.get("/api/v1/categories", tags=["System"])
+async def get_categories():
+    """Returns dynamic report categories derived from all active biomarkers (built-in + admin created)."""
+    from app.normalizer import get_all_biomarkers
+    biomarkers = get_all_biomarkers()
+
+    DISPLAY_MAP = {
+        "cbc": ("Blood reports", "Droplets"),
+        "urinalysis": ("Urine reports", "FlaskConical"),
+        "metabolic": ("Metabolic panel", "Activity"),
+        "lipid": ("Lipid profile", "Heart"),
+        "liver": ("Liver function", "Layers"),
+        "thyroid": ("Thyroid panel", "Zap"),
+        "cardiac": ("Cardiac panel", "Heart"),
+        "coagulation": ("Coagulation panel", "Activity"),
+        "iron study": ("Iron study", "Activity"),
+        "kidney": ("Kidney panel", "Microscope"),
+        "electrolytes": ("Electrolytes", "Activity"),
+    }
+
+    seen = set()
+    category_list = []
+
+    for b in biomarkers:
+        cat_raw = b.category or "General"
+        cat_key = cat_raw.strip().lower()
+        if cat_key not in seen:
+            seen.add(cat_key)
+            label, icon = DISPLAY_MAP.get(cat_key, (f"{cat_raw} panel", "Activity"))
+            category_id = "blood" if cat_key == "cbc" else ("urine" if cat_key == "urinalysis" else cat_key.replace(" ", "-"))
+            category_list.append({
+                "id": category_id,
+                "category": cat_raw,
+                "label": label,
+                "icon": icon,
+            })
+
+    return {"categories": category_list}
 
 
 @app.get("/api/v1/me", tags=["Auth"])
