@@ -87,8 +87,20 @@ def _init_fallback_users():
 _init_fallback_users()
 
 
+def _row_to_user_dict(row: dict) -> dict:
+    """Convert a Supabase users row into the in-memory user dictionary format."""
+    return {
+        "id": str(row["id"]),
+        "email": row["email"],
+        "password_hash": row["password_hash"],
+        "salt": row["salt"],
+        "role": UserRole(row["role"]),
+        "created_at": row["created_at"],
+    }
+
+
 def _seed_db_users():
-    """Ensures admin and demo accounts are present and correctly configured in Supabase."""
+    """Ensures admin and demo accounts are present and syncs their real DB UUIDs into cache."""
     try:
         from app.database import get_supabase
         sb = get_supabase()
@@ -97,32 +109,40 @@ def _seed_db_users():
         admin_hash, admin_salt = hash_password(settings.admin_password)
         res = sb.table("users").select("*").eq("email", admin_mail).limit(1).execute()
         if not res.data or len(res.data) == 0:
-            sb.table("users").insert({
+            ins = sb.table("users").insert({
                 "email": admin_mail,
                 "password_hash": admin_hash,
                 "salt": admin_salt,
                 "role": "admin",
             }).execute()
+            if ins.data:
+                _USER_STORE[admin_mail] = _row_to_user_dict(ins.data[0])
             logger.info(f"[AUTH] Seeded {admin_mail} into Supabase")
         else:
             row = res.data[0]
-            sb.table("users").update({
+            upd = sb.table("users").update({
                 "role": "admin",
                 "password_hash": admin_hash,
                 "salt": admin_salt,
             }).eq("id", row["id"]).execute()
+            cached_row = upd.data[0] if upd.data else row
+            _USER_STORE[admin_mail] = _row_to_user_dict(cached_row)
             logger.info(f"[AUTH] Verified and updated administrator account credentials for {admin_mail}")
 
         res_demo = sb.table("users").select("*").eq("email", "demo@labreport.ai").limit(1).execute()
         if not res_demo.data or len(res_demo.data) == 0:
             demo_hash, demo_salt = hash_password("User123!")
-            sb.table("users").insert({
+            ins_demo = sb.table("users").insert({
                 "email": "demo@labreport.ai",
                 "password_hash": demo_hash,
                 "salt": demo_salt,
                 "role": "user",
             }).execute()
+            if ins_demo.data:
+                _USER_STORE["demo@labreport.ai"] = _row_to_user_dict(ins_demo.data[0])
             logger.info("[AUTH] Seeded demo@labreport.ai into Supabase")
+        else:
+            _USER_STORE["demo@labreport.ai"] = _row_to_user_dict(res_demo.data[0])
     except Exception as e:
         logger.warning(f"[AUTH] Seeding DB users failed: {e}")
 
@@ -211,14 +231,15 @@ def _create_user_in_db(email: str, password_hash: str, salt: str, role: UserRole
 
 def get_user(email: str) -> Optional[dict]:
     """Gets user from in-memory cache first, then database."""
-    if email in _USER_STORE:
-        return _USER_STORE[email]
+    cached = _USER_STORE.get(email)
+    if cached and not (_USE_DATABASE and cached.get("id") in ("admin-001", "user-001")):
+        return cached
     if _USE_DATABASE:
         user = _get_user_from_db(email)
         if user:
             _USER_STORE[email] = user
             return user
-    return None
+    return cached
 
 
 def create_user(email: str, password: str, role: UserRole = UserRole.user) -> Optional[dict]:

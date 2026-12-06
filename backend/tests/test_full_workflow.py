@@ -217,6 +217,81 @@ class TestReportWorkflow:
         get_res = client.get(f"/api/v1/reports/{report_id}", headers=auth_headers)
         assert get_res.status_code == 404
 
+    def test_batch_delete_reports_enforces_ownership(self, auth_headers, admin_headers):
+        # Create two user reports and one admin report
+        user_ids = []
+        for idx in range(2):
+            files = {"file": (f"batch_{idx}.pdf", io.BytesIO(b"%PDF-1.4 Hemoglobin 13.0 g/dL 12.0 - 16.0"), "application/pdf")}
+            up = client.post("/api/v1/reports", headers=auth_headers, files=files, data={"category": "blood"})
+            assert up.status_code == 201
+            user_ids.append(up.json()["report_id"])
+
+        admin_files = {"file": ("admin_only.pdf", io.BytesIO(b"%PDF-1.4 Hemoglobin 14.0 g/dL 12.0 - 16.0"), "application/pdf")}
+        admin_up = client.post("/api/v1/reports", headers=admin_headers, files=admin_files, data={"category": "blood"})
+        assert admin_up.status_code == 201
+        admin_report_id = admin_up.json()["report_id"]
+
+        # Regular user batch deletes their two reports + attempts admin's report + missing id
+        batch_res = client.post(
+            "/api/v1/reports/batch-delete",
+            headers=auth_headers,
+            json={"report_ids": [user_ids[0], user_ids[1], admin_report_id, "missing-id"]},
+        )
+        assert batch_res.status_code == 200
+        body = batch_res.json()
+        assert body["deleted_count"] == 2
+        assert set(body["deleted_ids"]) == set(user_ids)
+        assert admin_report_id in body["skipped_ids"]
+        assert "missing-id" in body["skipped_ids"]
+
+        # User's reports are gone; admin's report remains intact
+        for rid in user_ids:
+            assert client.get(f"/api/v1/reports/{rid}", headers=auth_headers).status_code == 404
+        assert client.get(f"/api/v1/reports/{admin_report_id}", headers=admin_headers).status_code == 200
+
+        # Cleanup admin report
+        assert client.delete(f"/api/v1/reports/{admin_report_id}", headers=admin_headers).status_code == 200
+
+    def test_parallel_batch_explanations(self, auth_headers, monkeypatch):
+        from app.explainer import gemini_explainer
+
+        called = []
+
+        async def fake_generate_explanation(
+            biomarker_name, canonical_name, value, unit, reference_range, flag, biomarker_description="", client=None
+        ):
+            called.append(biomarker_name)
+            return f"Plain explanation for {canonical_name or biomarker_name}: {value} {unit} is {flag}."
+
+        monkeypatch.setattr(gemini_explainer, "generate_explanation", fake_generate_explanation)
+
+        files = {"file": ("parallel.pdf", io.BytesIO(b"%PDF-1.4 Hemoglobin 11.2 g/dL 12.0 - 16.0"), "application/pdf")}
+        up = client.post("/api/v1/reports", headers=auth_headers, files=files, data={"category": "blood"})
+        assert up.status_code == 201
+        rid = up.json()["report_id"]
+
+        confirm_res = client.put(
+            f"/api/v1/reports/{rid}/rows",
+            headers=auth_headers,
+            json={
+                "rows": [
+                    {"raw_name": "Hemoglobin", "value_text": "11.2", "unit": "g/dL", "range_text": "12.0 - 16.0"},
+                    {"raw_name": "WBC", "value_text": "7.0", "unit": "x10^3/uL", "range_text": "4.5 - 11.0"},
+                    {"raw_name": "Platelets", "value_text": "210", "unit": "x10^3/uL", "range_text": "150 - 450"},
+                ]
+            },
+        )
+        assert confirm_res.status_code == 200
+
+        explain_res = client.post(f"/api/v1/reports/{rid}/explain", headers=auth_headers)
+        assert explain_res.status_code == 200
+        results = explain_res.json()["results"]
+        assert len(results) == 3
+        assert len(called) == 3
+        assert all(r["explanation"] and "Plain explanation for" in r["explanation"]["text"] for r in results)
+
+        client.delete(f"/api/v1/reports/{rid}", headers=auth_headers)
+
 
 class TestAdminSecurity:
     def test_non_admin_cannot_access_stats(self, auth_headers):

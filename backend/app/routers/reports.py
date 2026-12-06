@@ -9,15 +9,17 @@ import uuid
 import re
 from datetime import datetime, timezone
 from typing import List, Optional
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, UploadFile, status
 
 from app.auth import get_current_user
 from app.config import settings
-from app.explainer.gemini_explainer import generate_explanation
+from app.explainer.gemini_explainer import generate_explanations_batch
 from app.extractor import extract_report
 from app.normalizer import normalize
 from app.rules import flag_value
 from app.schemas import (
+    BatchDeleteRequest,
+    BatchDeleteResponse,
     ChecklistResponse,
     ConfirmRowsRequest,
     ExplanationItem,
@@ -167,6 +169,7 @@ def detect_report_type(rows: list[dict] | None) -> str:
     status_code=status.HTTP_201_CREATED,
 )
 async def upload_report(
+    background_tasks: BackgroundTasks,
     file: UploadFile = File(...),
     category: str = Form("blood"),
     user: UserProfile = Depends(get_current_user),
@@ -202,13 +205,14 @@ async def upload_report(
             detail={"code": "FILE_TOO_LARGE", "message": f"Maximum file size is {settings.max_upload_mb} MB."},
         )
 
-    # Create report in storage
+    # Create report in memory first, then persist to Supabase via BackgroundTasks after extraction
     record = storage.create_report(
         user_id=user.id,
         filename=filename,
         file_type=content_type,
         file_bytes=file_bytes,
         report_category=category,
+        sync_db=False,
     )
 
     # Perform candidate extraction
@@ -219,7 +223,8 @@ async def upload_report(
         detected = detect_report_category(extracted)
         if detected != "other":
             record.report_category = detected
-    storage.update_report(record)
+    storage.update_report(record, sync_db=False)
+    background_tasks.add_task(storage.sync_report_to_db, record)
 
     # Format into ReportRow schema
     report_rows = [
@@ -289,6 +294,36 @@ async def list_reports(
         total=len(items),
         page=1,
         pages=1,
+    )
+
+
+# ── POST /api/v1/reports/batch-delete — Bulk delete user-owned reports ────────
+@router.post(
+    "/batch-delete",
+    summary="Batch delete multiple reports",
+    response_model=BatchDeleteResponse,
+    status_code=status.HTTP_200_OK,
+)
+async def batch_delete_reports(
+    payload: BatchDeleteRequest,
+    background_tasks: BackgroundTasks,
+    user: UserProfile = Depends(get_current_user),
+) -> BatchDeleteResponse:
+    is_admin = user.role == UserRole.admin
+    deleted_ids, skipped_ids, deleted_records = storage.delete_reports_batch(
+        payload.report_ids,
+        user_id=user.id,
+        is_admin=is_admin,
+        sync_db=False,
+    )
+    for rec in deleted_records:
+        background_tasks.add_task(storage.sync_report_to_db, rec)
+
+    return BatchDeleteResponse(
+        deleted_ids=deleted_ids,
+        skipped_ids=skipped_ids,
+        deleted_count=len(deleted_ids),
+        message=f"Deleted {len(deleted_ids)} report(s).",
     )
 
 
@@ -365,6 +400,7 @@ async def get_report(
 async def confirm_rows(
     report_id: str,
     payload: ConfirmRowsRequest,
+    background_tasks: BackgroundTasks,
     user: UserProfile = Depends(get_current_user),
 ) -> ReportDetail:
     record = storage.get_report(report_id, user_id=user.id)
@@ -410,7 +446,8 @@ async def confirm_rows(
     record.confirmed_at = datetime.now(timezone.utc).isoformat()
     # Delete uploaded source file now that confirmation is complete
     record.delete_source_file()
-    storage.update_report(record)
+    storage.update_report(record, sync_db=False)
+    background_tasks.add_task(storage.sync_report_to_db, record)
 
     return await get_report(report_id=report_id, user=user)
 
@@ -423,6 +460,7 @@ async def confirm_rows(
 )
 async def generate_report_explanations(
     report_id: str,
+    background_tasks: BackgroundTasks,
     user: UserProfile = Depends(get_current_user),
 ) -> ReportDetail:
     record = storage.get_report(report_id, user_id=user.id) or storage.get_report(report_id)
@@ -432,21 +470,10 @@ async def generate_report_explanations(
             detail={"code": "REPORT_NOT_FOUND", "message": "Report not found."},
         )
 
-    for res in record.results:
-        # Generate explanations for out-of-range or requested items
-        if not res.get("explanation"):
-            exp_text = await generate_explanation(
-                biomarker_name=res["raw_name"],
-                canonical_name=res.get("canonical_name"),
-                value=res["value_text"],
-                unit=res["unit"],
-                reference_range=res["range_text"],
-                flag=res["flag"],
-                biomarker_description=res.get("biomarker_description", ""),
-            )
-            res["explanation"] = exp_text
+    await generate_explanations_batch(record.results)
 
-    storage.update_report(record)
+    storage.update_report(record, sync_db=False)
+    background_tasks.add_task(storage.sync_report_to_db, record)
     return await get_report(report_id=report_id, user=user)
 
 
@@ -514,13 +541,15 @@ async def get_report_checklist(
 )
 async def delete_report(
     report_id: str,
+    background_tasks: BackgroundTasks,
     user: UserProfile = Depends(get_current_user),
 ):
     is_admin = user.role == UserRole.admin
-    success = storage.delete_report(report_id, user.id, is_admin=is_admin)
-    if not success:
+    deleted_record = storage.delete_report(report_id, user.id, is_admin=is_admin, sync_db=False)
+    if not deleted_record:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail={"code": "REPORT_NOT_FOUND", "message": "Report not found or access denied."},
         )
+    background_tasks.add_task(storage.sync_report_to_db, deleted_record)
     return {"message": "Report and associated records successfully deleted.", "report_id": report_id}

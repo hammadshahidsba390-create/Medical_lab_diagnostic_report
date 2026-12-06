@@ -41,7 +41,7 @@ import {
   DialogFooter
 } from "@/components/ui/dialog";
 import { useAuth } from "@/providers/AuthProvider";
-import { listReports, getReport, deleteReport, submitFeedback } from "@/lib/api";
+import { listReports, getReport, deleteReport, batchDeleteReports, submitFeedback } from "@/lib/api";
 import type { ReportListItem, ReportDetail, ReportListResponse } from "@/types";
 import { REPORT_CATEGORIES, isReportCategoryId, type ReportCategoryId } from "@/lib/report-categories";
 
@@ -118,6 +118,12 @@ function HistoryContent() {
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
 
+  // Batch selection & bulk delete modal
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [isBatchDeleteOpen, setIsBatchDeleteOpen] = useState(false);
+  const [isBatchDeleting, setIsBatchDeleting] = useState(false);
+  const [batchDeleteError, setBatchDeleteError] = useState<string | null>(null);
+
   // Feedback modal
   const [feedbackCategory, setFeedbackCategory] = useState("clinical_accuracy");
   const [feedbackMessage, setFeedbackMessage] = useState("");
@@ -163,7 +169,8 @@ function HistoryContent() {
     setDeleteError(null);
     try {
       await deleteReport(reportToDelete, token);
-      setReports(reports.filter((r) => r.id !== reportToDelete));
+      setReports((prev) => prev.filter((r) => r.id !== reportToDelete));
+      setSelectedIds((prev) => prev.filter((id) => id !== reportToDelete));
       setReportToDelete(null);
       if (selectedReport?.id === reportToDelete) {
         setIsDetailOpen(false);
@@ -173,6 +180,33 @@ function HistoryContent() {
       setDeleteError(err instanceof Error ? err.message : "Failed to delete report. Please try again.");
     } finally {
       setIsDeleting(false);
+    }
+  };
+
+  const toggleSelectReport = (id: string) => {
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
+
+  const handleBatchDelete = async (targetIds: string[]) => {
+    if (!token || targetIds.length === 0) return;
+    setIsBatchDeleting(true);
+    setBatchDeleteError(null);
+    try {
+      const res = await batchDeleteReports(targetIds, token);
+      const deletedSet = new Set(res.deleted_ids);
+      setReports((prev) => prev.filter((r) => !deletedSet.has(r.id)));
+      setSelectedIds((prev) => prev.filter((id) => !deletedSet.has(id)));
+      if (selectedReport && deletedSet.has(selectedReport.id)) {
+        setIsDetailOpen(false);
+      }
+      setIsBatchDeleteOpen(false);
+    } catch (err) {
+      console.error("Failed to delete selected reports:", err);
+      setBatchDeleteError(err instanceof Error ? err.message : "Batch deletion failed. Please try again.");
+    } finally {
+      setIsBatchDeleting(false);
     }
   };
 
@@ -266,6 +300,19 @@ function HistoryContent() {
 
     return matchesSearch && matchesStatus && matchesCategory;
   });
+
+  const visibleReportIds = filteredReports.map((r) => r.id);
+  const visibleSelectedIds = selectedIds.filter((id) => visibleReportIds.includes(id));
+  const allVisibleSelected =
+    visibleReportIds.length > 0 && visibleSelectedIds.length === visibleReportIds.length;
+
+  const toggleSelectAllVisible = () => {
+    if (allVisibleSelected) {
+      setSelectedIds((prev) => prev.filter((id) => !visibleReportIds.includes(id)));
+    } else {
+      setSelectedIds((prev) => Array.from(new Set([...prev, ...visibleReportIds])));
+    }
+  };
 
   return (
     <AppShell>
@@ -396,6 +443,39 @@ function HistoryContent() {
           </div>
         </div>
 
+        {/* Batch Action Toolbar */}
+        {visibleSelectedIds.length > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-blue-200 bg-blue-50/90 px-4 py-2.5 text-xs shadow-xs">
+            <span className="font-bold text-blue-950">
+              {visibleSelectedIds.length} report{visibleSelectedIds.length !== 1 ? "s" : ""} selected
+            </span>
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setSelectedIds([])}
+                className="h-8 border-slate-300 bg-white text-xs text-slate-700"
+              >
+                Clear Selection
+              </Button>
+              <Button
+                type="button"
+                variant="destructive"
+                size="sm"
+                onClick={() => {
+                  setBatchDeleteError(null);
+                  setIsBatchDeleteOpen(true);
+                }}
+                className="h-8 bg-red-600 hover:bg-red-700 text-xs text-white font-semibold"
+              >
+                <Trash2 className="mr-1.5 h-3.5 w-3.5" />
+                Delete Selected ({visibleSelectedIds.length})
+              </Button>
+            </div>
+          </div>
+        )}
+
         {/* Reports Table Card (High Contrast) */}
         <Card className="border-slate-300 bg-white shadow-sm clinical-watermark">
           <CardContent className="p-0">
@@ -427,7 +507,16 @@ function HistoryContent() {
                 <table className="w-full text-left text-sm">
                   <thead className="bg-slate-100 text-xs font-bold text-slate-700 uppercase tracking-wider border-b border-slate-300">
                     <tr>
-                      <th className="py-3 px-5">Report Document</th>
+                      <th className="py-3 pl-4 pr-2 w-10">
+                        <input
+                          type="checkbox"
+                          checked={allVisibleSelected}
+                          onChange={toggleSelectAllVisible}
+                          aria-label="Select all visible reports"
+                          className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
+                        />
+                      </th>
+                      <th className="py-3 px-4">Report Document</th>
                       <th className="py-3 px-4">Upload Date</th>
                       <th className="py-3 px-4">Status</th>
                       <th className="py-3 px-4">Clinical Finding</th>
@@ -436,8 +525,20 @@ function HistoryContent() {
                   </thead>
                   <tbody className="divide-y divide-slate-200">
                     {filteredReports.map((report) => (
-                      <tr key={report.id} className="hover:bg-slate-50 transition-colors">
-                        <td className="py-3.5 px-5">
+                      <tr
+                        key={report.id}
+                        className={`hover:bg-slate-50 transition-colors ${selectedIds.includes(report.id) ? "bg-blue-50/40" : ""}`}
+                      >
+                        <td className="py-3.5 pl-4 pr-2">
+                          <input
+                            type="checkbox"
+                            checked={selectedIds.includes(report.id)}
+                            onChange={() => toggleSelectReport(report.id)}
+                            aria-label={`Select report ${report.filename || report.report_type || report.id}`}
+                            className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
+                          />
+                        </td>
+                        <td className="py-3.5 px-4">
                           <div className="flex items-center gap-3">
                             {getReportIcon(report.filename || report.report_type)}
                             <div>
@@ -732,6 +833,47 @@ function HistoryContent() {
                 className="text-xs bg-red-600 hover:bg-red-700"
               >
                 {isDeleting ? "Deleting..." : "Permanently Delete"}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+
+        {/* ── BATCH DELETE CONFIRMATION MODAL ─────────────────────────── */}
+        <Dialog open={isBatchDeleteOpen} onOpenChange={setIsBatchDeleteOpen}>
+          <DialogContent className="max-w-md">
+            <DialogHeader>
+              <DialogTitle className="text-base text-red-600 flex items-center gap-2">
+                <AlertTriangle className="h-5 w-5" />
+                Delete {visibleSelectedIds.length} Selected Report{visibleSelectedIds.length !== 1 ? "s" : ""}?
+              </DialogTitle>
+              <DialogDescription className="text-xs text-slate-500">
+                Are you sure you want to permanently remove the {visibleSelectedIds.length} selected report{visibleSelectedIds.length !== 1 ? "s" : ""}? This action cannot be undone.
+              </DialogDescription>
+            </DialogHeader>
+
+            {batchDeleteError && (
+              <div role="alert" className="mt-2 rounded-lg border border-red-200 bg-red-50 p-2.5 text-xs text-red-700">
+                {batchDeleteError}
+              </div>
+            )}
+
+            <DialogFooter className="mt-4 gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setIsBatchDeleteOpen(false)}
+                className="text-xs"
+              >
+                Cancel
+              </Button>
+              <Button
+                variant="destructive"
+                size="sm"
+                disabled={isBatchDeleting || visibleSelectedIds.length === 0}
+                onClick={() => handleBatchDelete(visibleSelectedIds)}
+                className="text-xs bg-red-600 hover:bg-red-700"
+              >
+                {isBatchDeleting ? "Deleting..." : `Delete ${visibleSelectedIds.length} Report${visibleSelectedIds.length !== 1 ? "s" : ""}`}
               </Button>
             </DialogFooter>
           </DialogContent>

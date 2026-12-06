@@ -227,6 +227,27 @@ export async function deleteReport<T = unknown>(reportId: string, token: string)
   return apiFetch<T>(`/api/v1/reports/${reportId}`, { method: 'DELETE' }, token);
 }
 
+export interface BatchDeleteResponse {
+  deleted_ids: string[];
+  skipped_ids: string[];
+  deleted_count: number;
+  message: string;
+}
+
+export async function batchDeleteReports(
+  reportIds: string[],
+  token: string
+): Promise<BatchDeleteResponse> {
+  return apiFetch<BatchDeleteResponse>(
+    '/api/v1/reports/batch-delete',
+    {
+      method: 'POST',
+      body: JSON.stringify({ report_ids: reportIds }),
+    },
+    token
+  );
+}
+
 export async function getChecklist<T = unknown>(reportId: string, token: string): Promise<T> {
   return apiFetch<T>(`/api/v1/reports/${reportId}/checklist`, {}, token);
 }

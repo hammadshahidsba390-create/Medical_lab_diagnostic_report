@@ -207,6 +207,17 @@ class ReportListResponse(BaseModel):
     pages: int
 
 
+class BatchDeleteRequest(BaseModel):
+    report_ids: list[str] = Field(..., min_length=1, max_length=50)
+
+
+class BatchDeleteResponse(BaseModel):
+    deleted_ids: list[str]
+    skipped_ids: list[str] = []
+    deleted_count: int
+    message: str
+
+
 # ── Checklist ─────────────────────────────────────────────────────────────────
 
 class QuestionItem(BaseModel):

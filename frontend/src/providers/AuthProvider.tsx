@@ -2,7 +2,7 @@
 
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from "react";
 import { useUser, useClerk } from "@clerk/nextjs";
-import type { UserProfile, UserRole } from "@/types";
+import type { UserProfile } from "@/types";
 import { API_URL } from "@/lib/supabase";
 import { syncClerkUser } from "@/lib/api";
 
@@ -12,7 +12,7 @@ interface AuthContextType {
   isLoading: boolean;
   isAuthenticated: boolean;
   isAdmin: boolean;
-  login: (token: string, user: UserProfile) => void;
+  login: (token: string, user: UserProfile, provider?: "password" | "clerk") => void;
   logout: () => void;
   refreshUser: () => Promise<void>;
 }
@@ -28,8 +28,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [isLoading, setIsLoading] = useState(true);
   const syncingClerkRef = useRef(false);
 
-  const login = useCallback((newToken: string, newUser: UserProfile) => {
+  const login = useCallback((newToken: string, newUser: UserProfile, provider: "password" | "clerk" = "password") => {
     localStorage.setItem("auth_token", newToken);
+    localStorage.setItem("auth_provider", provider);
     localStorage.setItem("user_email", newUser.email);
     localStorage.setItem("user_role", newUser.role);
     setToken(newToken);
@@ -38,6 +39,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const logout = useCallback(async () => {
     localStorage.removeItem("auth_token");
+    localStorage.removeItem("auth_provider");
     localStorage.removeItem("user_email");
     localStorage.removeItem("user_role");
     localStorage.removeItem("user_name");
@@ -72,6 +74,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setUser(data.user);
     } catch {
       localStorage.removeItem("auth_token");
+      localStorage.removeItem("auth_provider");
       localStorage.removeItem("user_email");
       localStorage.removeItem("user_role");
       setToken(null);
@@ -81,31 +84,45 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  // Sync Clerk user with backend API
+  // Sync Clerk user or preserve password-authenticated Admin/Patient session
   useEffect(() => {
     if (!clerkLoaded) return;
+    let cancelled = false;
 
-    if (!clerkSignedIn || !clerkUser) {
-      localStorage.removeItem("auth_token");
-      localStorage.removeItem("user_email");
-      localStorage.removeItem("user_role");
-      localStorage.removeItem("user_name");
-      setToken(null);
-      setUser(null);
-      setIsLoading(false);
-      return;
-    }
+    const reconcileSession = async () => {
+      await Promise.resolve();
+      if (cancelled) return;
 
-    const email = clerkUser.primaryEmailAddress?.emailAddress;
-    const storedToken = localStorage.getItem("auth_token");
-    const storedEmail = localStorage.getItem("user_email");
+      const storedToken = localStorage.getItem("auth_token");
+      const authProvider = localStorage.getItem("auth_provider");
 
-    if (email && (!storedToken || storedEmail !== email) && !syncingClerkRef.current) {
-      syncingClerkRef.current = true;
-      setIsLoading(true);
-      syncClerkUser(clerkUser.id, email, clerkUser.fullName || undefined)
-        .then((res) => {
-          login(res.access_token, res.user);
+      if (!clerkSignedIn || !clerkUser) {
+        // Keep password-based sessions (e.g. Administrator password login) across reloads
+        if (storedToken && authProvider !== "clerk") {
+          await refreshUser();
+          return;
+        }
+        localStorage.removeItem("auth_token");
+        localStorage.removeItem("auth_provider");
+        localStorage.removeItem("user_email");
+        localStorage.removeItem("user_role");
+        localStorage.removeItem("user_name");
+        setToken(null);
+        setUser(null);
+        setIsLoading(false);
+        return;
+      }
+
+      const email = clerkUser.primaryEmailAddress?.emailAddress;
+      const storedEmail = localStorage.getItem("user_email");
+
+      if (email && (!storedToken || storedEmail !== email) && !syncingClerkRef.current) {
+        syncingClerkRef.current = true;
+        setIsLoading(true);
+        try {
+          const res = await syncClerkUser(clerkUser.id, email, clerkUser.fullName || undefined);
+          if (cancelled) return;
+          login(res.access_token, res.user, "clerk");
           if (typeof window !== "undefined") {
             const path = window.location.pathname;
             const searchParams = new URLSearchParams(window.location.search);
@@ -115,25 +132,29 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
               if (path === "/login" || path === "/signup" || path === "/") {
                 window.location.href = nextParam || "/admin";
               }
-            } else {
-              if (path === "/login" || path === "/signup") {
-                window.location.href = nextParam || "/dashboard";
-              }
+            } else if (path === "/login" || path === "/signup") {
+              window.location.href = nextParam || "/dashboard";
             }
           }
-        })
-        .catch((err) => {
+        } catch (err) {
           console.error("Clerk sync failed:", err);
-        })
-        .finally(() => {
+        } finally {
           syncingClerkRef.current = false;
-          setIsLoading(false);
-        });
-    } else if (storedToken) {
-      refreshUser();
-    } else {
-      setIsLoading(false);
-    }
+          if (!cancelled) {
+            setIsLoading(false);
+          }
+        }
+      } else if (storedToken) {
+        await refreshUser();
+      } else {
+        setIsLoading(false);
+      }
+    };
+
+    void reconcileSession();
+    return () => {
+      cancelled = true;
+    };
   }, [clerkLoaded, clerkSignedIn, clerkUser, login, refreshUser]);
 
   return (

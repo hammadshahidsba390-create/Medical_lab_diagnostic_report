@@ -53,6 +53,7 @@ _DELETED_BIOMARKERS_FILE = Path(__file__).parent / "data" / "deleted_biomarkers.
 class ReportStorage:
     def __init__(self):
         self._reports: Dict[str, ReportRecord] = {}
+        self._report_category_column_missing: bool = False
 
     # ------------------------------------------------------------
     # Biomarker persistence helpers (Supabase + Local fallback)
@@ -211,17 +212,18 @@ class ReportStorage:
         return target or {"id": biomarker_id, **updates}
 
     def _save_to_supabase(self, record: ReportRecord):
-        """Asynchronously writes/updates report record into Supabase PostgreSQL."""
+        """Writes/updates report record into Supabase PostgreSQL."""
         try:
             from app.database import get_supabase
             sb = get_supabase()
+            # Match 001_init.sql CHECK constraint ('uploaded', 'needs_review', 'completed', 'failed', 'deleted')
+            db_status = "needs_review" if record.status == "extracted" else record.status
             payload = {
                 "id": record.report_id,
                 "user_id": record.user_id,
                 "filename": record.filename,
                 "file_type": record.file_type,
-                "report_category": record.report_category,
-                "status": record.status,
+                "status": db_status,
                 "extracted_rows": record.extracted_rows or [],
                 "results": record.results or [],
                 "explanations": record.explanations or {},
@@ -229,27 +231,39 @@ class ReportStorage:
                 "confirmed_at": record.confirmed_at,
                 "deleted_at": record.deleted_at,
             }
+            if not self._report_category_column_missing:
+                payload["report_category"] = record.report_category
+
             try:
                 sb.table("reports").upsert(payload).execute()
             except Exception as exc:
                 if "report_category" not in str(exc).lower():
                     raise
-                # Keep report storage compatible while an existing Supabase project
-                # is waiting for migration 003. Biomarkers still drive legacy filtering.
-                logger.warning("[STORAGE] reports.report_category is missing; apply migration 003 to persist panel selection")
+                # Cache missing column state so later saves avoid extra 400 round-trips.
+                if not self._report_category_column_missing:
+                    logger.warning("[STORAGE] reports.report_category is missing; apply migration 003 to persist panel selection")
+                    self._report_category_column_missing = True
                 payload.pop("report_category", None)
                 sb.table("reports").upsert(payload).execute()
-        except Exception as e:
+        except RuntimeError as e:
             logger.debug(f"[STORAGE] Supabase reports sync skipped: {e}")
+        except Exception as e:
+            logger.warning(f"[STORAGE] Supabase reports sync error for {record.report_id}: {e}")
 
-    def update_report(self, record: ReportRecord):
-        """Updates in-memory record and persists to Supabase."""
-        self._reports[record.report_id] = record
+    def sync_report_to_db(self, record: ReportRecord) -> None:
+        """Public helper suitable for FastAPI BackgroundTasks persistence."""
         self._save_to_supabase(record)
+
+    def update_report(self, record: ReportRecord, sync_db: bool = True):
+        """Updates in-memory record and optionally persists to Supabase."""
+        self._reports[record.report_id] = record
+        if sync_db:
+            self._save_to_supabase(record)
 
     def create_report(
         self, user_id: str, filename: str, file_type: str, file_bytes: bytes,
         report_category: str = "other",
+        sync_db: bool = True,
     ) -> ReportRecord:
         report_id = str(uuid.uuid4())
         record = ReportRecord(
@@ -261,7 +275,8 @@ class ReportStorage:
             report_category=report_category,
         )
         self._reports[report_id] = record
-        self._save_to_supabase(record)
+        if sync_db:
+            self._save_to_supabase(record)
         return record
 
     def get_report(self, report_id: str, user_id: Optional[str] = None, is_admin: bool = False) -> Optional[ReportRecord]:
@@ -362,15 +377,40 @@ class ReportStorage:
             if r.status != "deleted"
         ]
 
-    def delete_report(self, report_id: str, user_id: str, is_admin: bool = False) -> bool:
-        rec = self.get_report(report_id, user_id=user_id, is_admin=is_admin)
-        if not rec:
-            return False
+    def _mark_deleted(self, rec: ReportRecord) -> None:
         rec.status = "deleted"
         rec.deleted_at = datetime.now(timezone.utc).isoformat()
         rec.delete_source_file()
-        self._save_to_supabase(rec)
-        return True
+
+    def delete_report(self, report_id: str, user_id: str, is_admin: bool = False, sync_db: bool = True) -> Optional[ReportRecord]:
+        rec = self.get_report(report_id, user_id=user_id, is_admin=is_admin)
+        if not rec:
+            return None
+        self._mark_deleted(rec)
+        if sync_db:
+            self._save_to_supabase(rec)
+        return rec
+
+    def delete_reports_batch(
+        self, report_ids: List[str], user_id: str, is_admin: bool = False, sync_db: bool = True
+    ) -> tuple[List[str], List[str], List[ReportRecord]]:
+        """Soft-delete multiple reports owned by user_id (or any for admin)."""
+        deleted_ids: List[str] = []
+        skipped_ids: List[str] = []
+        records: List[ReportRecord] = []
+        seen: set[str] = set()
+        for raw_id in report_ids:
+            rid = str(raw_id).strip()
+            if not rid or rid in seen:
+                continue
+            seen.add(rid)
+            rec = self.delete_report(rid, user_id=user_id, is_admin=is_admin, sync_db=sync_db)
+            if rec:
+                deleted_ids.append(rid)
+                records.append(rec)
+            else:
+                skipped_ids.append(rid)
+        return deleted_ids, skipped_ids, records
 
     def get_metrics(self) -> Dict[str, int]:
         total = len(self._reports)
