@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState, useMemo } from "react";
+import React, { useCallback, useEffect, useState, useMemo } from "react";
 import Link from "next/link";
 import {
   Shield,
@@ -8,7 +8,6 @@ import {
   FileText,
   AlertTriangle,
   CheckCircle2,
-  Users,
   MessageSquare,
   Database,
   Search,
@@ -16,18 +15,19 @@ import {
   Trash2,
   Droplets,
   FlaskConical,
-  Eye,
   Plus,
+  Pencil,
   X,
-  Sparkles,
 } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
 import { StatusBadge } from "@/components/StatusBadge";
 import { DisclaimerBanner } from "@/components/DisclaimerBanner";
+import { AdminTelemetryCharts, type AdminTelemetryStats } from "@/components/admin/AdminTelemetryCharts";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useToast } from "@/components/ui/ToastProvider";
 import { useAuth } from "@/providers/AuthProvider";
 import {
   getAdminStats,
@@ -35,6 +35,7 @@ import {
   listReports,
   getAdminBiomarkers,
   createBiomarker,
+  updateBiomarker,
   deleteBiomarker,
   type BiomarkerItem,
 } from "@/lib/api";
@@ -49,17 +50,11 @@ interface FeedbackItem {
   created_at?: string;
 }
 
-interface AdminData {
-  total_reports: number;
-  reports_today: number;
-  extraction_failures: number;
-  top_biomarkers: { name: string; category?: string; count: number }[];
-}
-
 export default function AdminPage() {
   const { user, token, isAdmin, isLoading: authLoading } = useAuth();
+  const toast = useToast();
 
-  const [stats, setStats] = useState<AdminData | null>(null);
+  const [stats, setStats] = useState<AdminTelemetryStats | null>(null);
   const [feedback, setFeedback] = useState<FeedbackItem[]>([]);
   const [allReports, setAllReports] = useState<ReportListItem[]>([]);
   const [biomarkers, setBiomarkers] = useState<BiomarkerItem[]>([]);
@@ -68,8 +63,9 @@ export default function AdminPage() {
   const [catalogSearch, setCatalogSearch] = useState("");
   const [reportSearch, setReportSearch] = useState("");
 
-  // Add Biomarker Modal State
+  // Add / Edit Biomarker Modal State
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  const [editingBiomarker, setEditingBiomarker] = useState<BiomarkerItem | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [addSuccessMsg, setAddSuccessMsg] = useState<string | null>(null);
   const [addErrorMsg, setAddErrorMsg] = useState<string | null>(null);
@@ -87,14 +83,14 @@ export default function AdminPage() {
   const [formDescription, setFormDescription] = useState("");
   const [formSourceUrl, setFormSourceUrl] = useState("");
 
-  const loadAdminTelemetry = async () => {
+  const loadAdminTelemetry = useCallback(async (showToast = false) => {
     if (!token) return;
     setIsLoading(true);
     setError(null);
 
     try {
       const [statsData, fbData, reportsData, bioData] = await Promise.all([
-        getAdminStats<AdminData>(token),
+        getAdminStats<AdminTelemetryStats>(token),
         getAdminFeedback<{ feedback: FeedbackItem[] }>(token),
         listReports(token, 1, "all"),
         getAdminBiomarkers(token).catch(() => ({ biomarkers: [], total: 0 })),
@@ -103,18 +99,50 @@ export default function AdminPage() {
       setFeedback(fbData.feedback || []);
       setAllReports(reportsData.reports || []);
       setBiomarkers(bioData.biomarkers || []);
+      if (showToast) {
+        toast.success("Telemetry refreshed", "Metrics and governance audit logs are up to date.");
+      }
     } catch (err: unknown) {
-      setError(
+      const msg =
         err instanceof Error
           ? err.message
-          : "Access denied. Administrator permissions required.",
-      );
+          : "Access denied. Administrator permissions required.";
+      setError(msg);
+      if (showToast) {
+        toast.error("Telemetry load failed", msg);
+      }
     } finally {
       setIsLoading(false);
     }
+  }, [token, toast]);
+
+  const openCreateModal = () => {
+    setEditingBiomarker(null);
+    setFormName("");
+    setFormCategory("Cardiac");
+    setFormUnit("");
+    setFormAliases("");
+    setFormDescription("");
+    setFormSourceUrl("");
+    setAddErrorMsg(null);
+    setAddSuccessMsg(null);
+    setIsAddModalOpen(true);
   };
 
-  const handleCreateBiomarker = async (e: React.FormEvent) => {
+  const openEditModal = (bio: BiomarkerItem) => {
+    setEditingBiomarker(bio);
+    setFormName(bio.name);
+    setFormCategory(bio.category || "General");
+    setFormUnit(bio.unit || "");
+    setFormAliases((bio.aliases || []).join(", "));
+    setFormDescription(bio.description || "");
+    setFormSourceUrl(bio.source_url || "");
+    setAddErrorMsg(null);
+    setAddSuccessMsg(null);
+    setIsAddModalOpen(true);
+  };
+
+  const handleSaveBiomarker = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!token || !formName.trim()) return;
     setIsSubmitting(true);
@@ -127,36 +155,39 @@ export default function AdminPage() {
         .map((a) => a.trim())
         .filter(Boolean);
 
-      const res = await createBiomarker(
-        {
-          name: formName.trim(),
-          category: formCategory.trim() || "General",
-          unit: formUnit.trim(),
-          description: formDescription.trim(),
-          source_url: formSourceUrl.trim(),
-          aliases: aliasList.length > 0 ? aliasList : [formName.trim()],
-        },
-        token
-      );
+      const payload = {
+        name: formName.trim(),
+        category: formCategory.trim() || "General",
+        unit: formUnit.trim(),
+        description: formDescription.trim(),
+        source_url: formSourceUrl.trim(),
+        aliases: aliasList.length > 0 ? aliasList : [formName.trim()],
+      };
 
-      setAddSuccessMsg(`"${res.biomarker?.name || formName}" added successfully to catalog!`);
-      // Reload biomarkers
+      if (editingBiomarker) {
+        const res = await updateBiomarker(editingBiomarker.id, payload, token);
+        const savedName = res.biomarker?.name || formName;
+        setAddSuccessMsg(`"${savedName}" updated in catalog!`);
+        toast.success("Biomarker updated", `"${savedName}" changes are active in the normalizer.`);
+      } else {
+        const res = await createBiomarker(payload, token);
+        const savedName = res.biomarker?.name || formName;
+        setAddSuccessMsg(`"${savedName}" added successfully to catalog!`);
+        toast.success("Biomarker added", `"${savedName}" is now recognized automatically.`);
+      }
+
       const updated = await getAdminBiomarkers(token);
       setBiomarkers(updated.biomarkers || []);
 
-      // Reset fields
-      setFormName("");
-      setFormUnit("");
-      setFormAliases("");
-      setFormDescription("");
-      setFormSourceUrl("");
-
       setTimeout(() => {
         setIsAddModalOpen(false);
+        setEditingBiomarker(null);
         setAddSuccessMsg(null);
-      }, 1200);
+      }, 900);
     } catch (err: unknown) {
-      setAddErrorMsg(err instanceof Error ? err.message : "Failed to add biomarker.");
+      const msg = err instanceof Error ? err.message : "Failed to save biomarker.";
+      setAddErrorMsg(msg);
+      toast.error("Save biomarker failed", msg);
     } finally {
       setIsSubmitting(false);
     }
@@ -170,39 +201,58 @@ export default function AdminPage() {
 
     try {
       await deleteBiomarker(biomarkerToDelete.id, token);
-      setDeleteBioSuccess(`"${biomarkerToDelete.name}" removed from normalizer catalog.`);
-      // Reload biomarkers
+      const removedName = biomarkerToDelete.name;
+      setDeleteBioSuccess(`"${removedName}" removed from normalizer catalog.`);
+      toast.success("Biomarker removed", `"${removedName}" removed from normalizer catalog.`);
       const updated = await getAdminBiomarkers(token);
       setBiomarkers(updated.biomarkers || []);
 
       setTimeout(() => {
         setBiomarkerToDelete(null);
         setDeleteBioSuccess(null);
-      }, 900);
+      }, 700);
     } catch (err: unknown) {
-      setDeleteBioError(err instanceof Error ? err.message : "Failed to remove biomarker.");
+      const msg = err instanceof Error ? err.message : "Failed to remove biomarker.";
+      setDeleteBioError(msg);
+      toast.error("Remove biomarker failed", msg);
     } finally {
       setIsDeletingBiomarker(false);
     }
   };
 
   useEffect(() => {
-    if (!authLoading && token) {
-      // Fetching telemetry from an effect is intentional; the request updates loading state.
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      loadAdminTelemetry();
-    }
-  }, [authLoading, token]);
+    if (authLoading || !token) return;
+    let cancelled = false;
+    const fetchInitialTelemetry = async () => {
+      await Promise.resolve();
+      if (!cancelled) {
+        await loadAdminTelemetry(false);
+      }
+    };
+    void fetchInitialTelemetry();
+    return () => {
+      cancelled = true;
+    };
+  }, [authLoading, token, loadAdminTelemetry]);
 
   // ── Derived real stats from reports ──────────────────────────────
   const derivedStats = useMemo(() => {
-    const total = allReports.length;
-    const deleted = allReports.filter((r) => r.status === "deleted").length;
-    const active = total - deleted;
-    const totalBiomarkers = allReports.reduce((s, r) => s + (r.result_count || 0), 0);
-    const totalFlagged = allReports.reduce((s, r) => s + (r.flagged_count || 0), 0);
+    const total = stats?.total_reports ?? allReports.length;
+    const deleted = stats?.deleted_reports ?? allReports.filter((r) => r.status === "deleted").length;
+    const active = stats?.active_reports ?? (total - deleted);
+    const totalBiomarkers = stats?.total_biomarkers_evaluated ?? allReports.reduce((s, r) => s + (r.result_count || 0), 0);
+    const totalFlagged = stats?.flagged_biomarkers ?? allReports.reduce((s, r) => s + (r.flagged_count || 0), 0);
     return { total, deleted, active, totalBiomarkers, totalFlagged };
-  }, [allReports]);
+  }, [stats, allReports]);
+
+  const feedbackByCategory = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const item of feedback) {
+      const key = item.category || "general";
+      counts[key] = (counts[key] || 0) + 1;
+    }
+    return counts;
+  }, [feedback]);
 
   const filteredBiomarkers = useMemo(() => {
     if (!catalogSearch.trim()) return biomarkers;
@@ -262,7 +312,7 @@ export default function AdminPage() {
           <Button
             variant="outline"
             size="sm"
-            onClick={loadAdminTelemetry}
+            onClick={() => void loadAdminTelemetry(true)}
             className="text-xs self-start sm:self-auto"
           >
             <RefreshCw className="mr-1.5 h-3.5 w-3.5" /> Refresh Telemetry
@@ -330,6 +380,13 @@ export default function AdminPage() {
             <p className="text-[11px] text-slate-400 mt-1">Patient and provider notes</p>
           </Card>
         </div>
+
+        {/* Live Telemetry & Governance Analytics Charts */}
+        <AdminTelemetryCharts
+          stats={stats}
+          feedbackByCategory={feedbackByCategory}
+          isLoading={isLoading}
+        />
 
         {/* ── All Reports Table (with soft-deleted shown) ────────── */}
         <Card className="rounded-xl border border-slate-200 bg-white shadow-xs overflow-hidden">
@@ -469,11 +526,7 @@ export default function AdminPage() {
                   </div>
                   <Button
                     size="sm"
-                    onClick={() => {
-                      setIsAddModalOpen(true);
-                      setAddErrorMsg(null);
-                      setAddSuccessMsg(null);
-                    }}
+                    onClick={openCreateModal}
                     className="h-8 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold px-2.5 shadow-xs"
                   >
                     <Plus className="mr-1 h-3.5 w-3.5" /> Add Test
@@ -494,7 +547,10 @@ export default function AdminPage() {
                     <Button
                       variant="outline"
                       size="sm"
-                      onClick={() => setIsAddModalOpen(true)}
+                      onClick={() => {
+                        openCreateModal();
+                        setFormName(catalogSearch);
+                      }}
                       className="text-xs text-blue-600 border-blue-200"
                     >
                       <Plus className="mr-1 h-3.5 w-3.5" /> Add &ldquo;{catalogSearch}&rdquo; as a new test
@@ -564,20 +620,32 @@ export default function AdminPage() {
                             )}
                           </div>
 
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setBiomarkerToDelete(b);
-                              setDeleteBioError(null);
-                              setDeleteBioSuccess(null);
-                            }}
-                            title={`Remove "${b.name}" from catalog`}
-                            aria-label={`Remove ${b.name} from catalog`}
-                            className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[10px] font-semibold text-red-600 bg-red-50/50 hover:bg-red-100 hover:text-red-700 border border-red-200/80 transition-all shrink-0 cursor-pointer"
-                          >
-                            <Trash2 className="h-3 w-3" />
-                            Remove
-                          </button>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => openEditModal(b)}
+                              title={`Edit "${b.name}"`}
+                              aria-label={`Edit ${b.name}`}
+                              className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[10px] font-semibold text-slate-700 bg-slate-100 hover:bg-blue-50 hover:text-blue-700 border border-slate-200 transition-all cursor-pointer"
+                            >
+                              <Pencil className="h-3 w-3" />
+                              Edit
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setBiomarkerToDelete(b);
+                                setDeleteBioError(null);
+                                setDeleteBioSuccess(null);
+                              }}
+                              title={`Remove "${b.name}" from catalog`}
+                              aria-label={`Remove ${b.name} from catalog`}
+                              className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[10px] font-semibold text-red-600 bg-red-50/50 hover:bg-red-100 hover:text-red-700 border border-red-200/80 transition-all cursor-pointer"
+                            >
+                              <Trash2 className="h-3 w-3" />
+                              Remove
+                            </button>
+                          </div>
                         </div>
                       </div>
                     ))}
@@ -676,7 +744,7 @@ export default function AdminPage() {
         <DisclaimerBanner />
       </div>
 
-      {/* ── Add Biomarker Modal ────────────────────────────────────── */}
+      {/* ── Add / Edit Biomarker Modal ─────────────────────────────── */}
       {isAddModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4 animate-in fade-in duration-200">
           <div className="relative w-full max-w-lg rounded-2xl bg-white p-6 shadow-2xl border border-slate-200 space-y-5">
@@ -687,15 +755,22 @@ export default function AdminPage() {
                   <FlaskConical className="h-5 w-5" />
                 </div>
                 <div>
-                  <h3 className="text-base font-bold text-slate-900">Add New Lab Test</h3>
+                  <h3 className="text-base font-bold text-slate-900">
+                    {editingBiomarker ? `Edit ${editingBiomarker.name}` : "Add New Lab Test"}
+                  </h3>
                   <p className="text-xs text-slate-500">
-                    Instantly recognized by normalizer for all future lab report uploads
+                    {editingBiomarker
+                      ? "Changes take effect immediately in normalizer alias resolution"
+                      : "Instantly recognized by normalizer for all future lab report uploads"}
                   </p>
                 </div>
               </div>
               <button
                 type="button"
-                onClick={() => setIsAddModalOpen(false)}
+                onClick={() => {
+                  setIsAddModalOpen(false);
+                  setEditingBiomarker(null);
+                }}
                 className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
               >
                 <X className="h-4 w-4" />
@@ -716,7 +791,7 @@ export default function AdminPage() {
               </div>
             )}
 
-            <form onSubmit={handleCreateBiomarker} className="space-y-4">
+            <form onSubmit={handleSaveBiomarker} className="space-y-4">
               {/* Test Name */}
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">
@@ -819,7 +894,11 @@ export default function AdminPage() {
                   disabled={isSubmitting || !formName.trim()}
                   className="bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold px-4"
                 >
-                  {isSubmitting ? "Saving..." : "Save Test to Catalog"}
+                  {isSubmitting
+                    ? "Saving..."
+                    : editingBiomarker
+                      ? "Save Changes"
+                      : "Save Test to Catalog"}
                 </Button>
               </div>
             </form>

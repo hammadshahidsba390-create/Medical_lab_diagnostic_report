@@ -303,3 +303,9 @@ class TestAdminSecurity:
         assert res.status_code == 200
         data = res.json()
         assert "total_reports" in data
+        assert "active_reports" in data
+        assert "deleted_reports" in data
+        assert "category_breakdown" in data
+        assert "status_breakdown" in data
+        assert "daily_activity" in data
+        assert len(data["daily_activity"]) == 7

@@ -4,6 +4,7 @@ import { MotionConfig } from "framer-motion";
 import { ClerkProvider } from "@clerk/nextjs";
 import "./globals.css";
 import { AuthProvider } from "@/providers/AuthProvider";
+import { ToastProvider } from "@/components/ui/ToastProvider";
 
 const inter = Inter({
   subsets: ["latin"],
@@ -30,7 +31,9 @@ export default function RootLayout({
       <html lang="en" className={inter.variable} data-scroll-behavior="smooth">
         <body className="min-h-screen antialiased">
           <AuthProvider>
-            <MotionConfig reducedMotion="user">{children}</MotionConfig>
+            <ToastProvider>
+              <MotionConfig reducedMotion="user">{children}</MotionConfig>
+            </ToastProvider>
           </AuthProvider>
         </body>
       </html>

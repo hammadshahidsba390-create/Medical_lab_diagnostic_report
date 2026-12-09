@@ -189,27 +189,42 @@ class ReportStorage:
         return True
 
     def update_biomarker(self, biomarker_id: str, updates: dict) -> dict:
-        """Update biomarker fields by id."""
+        """Update biomarker fields by id across custom overrides and Supabase."""
         custom_items = self._read_custom_file()
-        target = None
-        for item in custom_items:
-            if item.get("id") == biomarker_id:
-                item.update(updates)
-                target = item
-                break
-        if target:
-            self._write_custom_file(custom_items)
+        target = next((item for item in custom_items if str(item.get("id")) == str(biomarker_id)), None)
+
+        if target is not None:
+            target.update(updates)
+        else:
+            # Seed override from built-in biomarkers.json when editing a default entry
+            base_item = None
+            base_file = Path(__file__).parent / "data" / "biomarkers.json"
+            try:
+                if base_file.exists():
+                    with open(base_file, "r", encoding="utf-8") as f:
+                        for row in json.load(f):
+                            if str(row.get("id")) == str(biomarker_id):
+                                base_item = dict(row)
+                                break
+            except Exception as e:
+                logger.debug(f"[STORAGE] Built-in biomarker lookup skipped: {e}")
+
+            target = {**(base_item or {"id": biomarker_id}), **updates}
+            target["id"] = biomarker_id
+            custom_items.append(target)
+
+        self._write_custom_file(custom_items)
 
         try:
             from app.database import get_supabase
             sb = get_supabase()
-            res = sb.table("biomarkers").update(updates).eq("id", biomarker_id).execute()
+            res = sb.table("biomarkers").upsert(target).execute()
             if res.data:
                 return res.data[0]
         except Exception as e:
             logger.debug(f"[STORAGE] Supabase biomarker update skipped: {e}")
 
-        return target or {"id": biomarker_id, **updates}
+        return target
 
     def _save_to_supabase(self, record: ReportRecord):
         """Writes/updates report record into Supabase PostgreSQL."""
@@ -412,14 +427,96 @@ class ReportStorage:
                 skipped_ids.append(rid)
         return deleted_ids, skipped_ids, records
 
-    def get_metrics(self) -> Dict[str, int]:
-        total = len(self._reports)
-        active = sum(1 for r in self._reports.values() if r.status != "deleted")
-        completed = sum(1 for r in self._reports.values() if r.status == "completed")
+    def get_metrics(self) -> Dict[str, Any]:
+        from collections import Counter
+        from datetime import timedelta
+
+        reports = self.list_all_reports(include_deleted=True)
+        now_utc = datetime.now(timezone.utc)
+        today_str = now_utc.date().isoformat()
+
+        total = len(reports)
+        deleted = sum(1 for r in reports if r.status == "deleted")
+        active = total - deleted
+        completed = sum(1 for r in reports if r.status == "completed")
+        failed = sum(1 for r in reports if r.status == "failed")
+        reports_today = sum(
+            1 for r in reports if str(r.created_at or "").startswith(today_str)
+        )
+
+        # Build 7-day rolling buckets
+        day_buckets: Dict[str, Dict[str, int]] = {}
+        for offset in range(6, -1, -1):
+            d_str = (now_utc.date() - timedelta(days=offset)).isoformat()
+            day_buckets[d_str] = {"reports": 0, "flagged": 0}
+
+        category_counts: Counter[str] = Counter()
+        biomarker_counts: Counter[str] = Counter()
+        biomarker_cats: Dict[str, str] = {}
+        total_eval = 0
+        flagged_total = 0
+        normal_reports = 0
+        flagged_reports = 0
+
+        for r in reports:
+            cat = (r.report_category or "other").strip().lower()
+            category_counts[cat] += 1
+
+            date_key = str(r.created_at or "")[:10]
+            results = r.results or []
+            row_flagged = sum(1 for res in results if res.get("flag") in ("high", "low"))
+            total_eval += len(results)
+            flagged_total += row_flagged
+
+            if r.status != "deleted" and results:
+                if row_flagged > 0:
+                    flagged_reports += 1
+                else:
+                    normal_reports += 1
+
+            if date_key in day_buckets:
+                day_buckets[date_key]["reports"] += 1
+                day_buckets[date_key]["flagged"] += row_flagged
+
+            for res in results:
+                name = (res.get("canonical_name") or res.get("raw_name") or "").strip()
+                if name:
+                    biomarker_counts[name] += 1
+                    biomarker_cats.setdefault(name, cat)
+
+        top_biomarkers = [
+            {"name": name, "category": biomarker_cats.get(name, "general"), "count": count}
+            for name, count in biomarker_counts.most_common(6)
+        ]
+
+        category_breakdown = [
+            {"category": cat, "count": cnt}
+            for cat, cnt in category_counts.most_common()
+        ]
+
+        daily_activity = [
+            {"date": d_str, "reports": counts["reports"], "flagged": counts["flagged"]}
+            for d_str, counts in day_buckets.items()
+        ]
+
         return {
             "total_reports": total,
             "active_reports": active,
+            "deleted_reports": deleted,
             "completed_reports": completed,
+            "reports_today": reports_today,
+            "extraction_failures": failed,
+            "total_biomarkers_evaluated": total_eval,
+            "flagged_biomarkers": flagged_total,
+            "category_breakdown": category_breakdown,
+            "status_breakdown": {
+                "normal": normal_reports,
+                "flagged": flagged_reports,
+                "deleted": deleted,
+                "pending": max(0, active - normal_reports - flagged_reports),
+            },
+            "daily_activity": daily_activity,
+            "top_biomarkers": top_biomarkers,
         }
 
 

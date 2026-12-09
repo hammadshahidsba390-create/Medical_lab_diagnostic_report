@@ -57,8 +57,19 @@ def test_admin_add_biomarker_and_normalize(admin_headers):
     assert match2.biomarker is not None
     assert match2.biomarker.name == "D-Dimer Quantitative"
 
-    # 4. Remove biomarker via Admin DELETE endpoint
+    # 4. Update biomarker via Admin PUT endpoint and verify normalizer picks up updated alias
     bio_id = data["biomarker"]["id"]
+    upd_res = client.put(
+        f"/api/v1/admin/biomarkers/{bio_id}",
+        headers=admin_headers,
+        json={"aliases": ["D-Dimer", "D Dimer", "UpdatedDDimerAlias"], "unit": "ug/L"},
+    )
+    assert upd_res.status_code == 200
+    match_updated = normalize("UpdatedDDimerAlias")
+    assert match_updated.biomarker is not None
+    assert match_updated.biomarker.unit == "ug/L"
+
+    # 5. Remove biomarker via Admin DELETE endpoint
     del_res = client.delete(
         f"/api/v1/admin/biomarkers/{bio_id}",
         headers=admin_headers,
@@ -66,6 +77,6 @@ def test_admin_add_biomarker_and_normalize(admin_headers):
     assert del_res.status_code == 200
     assert "removed from catalog" in del_res.json()["message"]
 
-    # 5. Verify normalizer no longer matches the removed biomarker
+    # 6. Verify normalizer no longer matches the removed biomarker
     match3 = normalize("D Dimer")
     assert match3.biomarker is None or match3.biomarker.name != "D-Dimer Quantitative"

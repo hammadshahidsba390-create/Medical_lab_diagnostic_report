@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useAuth } from "@/providers/AuthProvider";
+import { useToast } from "@/components/ui/ToastProvider";
 import { loginUser } from "@/lib/api";
 
 type PortalTab = "patient" | "admin";
@@ -18,6 +19,7 @@ function LoginContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { login } = useAuth();
+  const toast = useToast();
 
   const isRoleAdmin = searchParams.get("role") === "admin";
   const requestedNext = searchParams.get("next");
@@ -44,9 +46,12 @@ function LoginContent() {
     try {
       const response = await loginUser(adminEmail.trim(), trimmedPassword);
       login(response.access_token, response.user);
+      toast.success("Welcome back, Administrator", "Signed in to protected governance workspace.");
       router.push(requestedNext || "/admin");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Invalid administrator credentials. Please check your password.");
+      const msg = err instanceof Error ? err.message : "Invalid administrator credentials. Please check your password.";
+      setError(msg);
+      toast.error("Administrator login failed", msg);
     } finally {
       setIsLoading(false);
     }

@@ -37,6 +37,7 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { RangeBar } from "@/components/ui/RangeBar";
 import { useAuth } from "@/providers/AuthProvider";
+import { useToast } from "@/components/ui/ToastProvider";
 import {
   uploadReport,
   confirmReportRows,
@@ -117,6 +118,7 @@ function getNumericValue(value: ResultRow) {
 
 function UploadPageContent({ categoryParam }: { categoryParam: string | null }) {
   const { token } = useAuth();
+  const toast = useToast();
 
   const [phase, setPhase] = useState<FlowPhase>("upload");
   const [selectedCategory, setSelectedCategory] = useState<ReportCategory>(
@@ -148,6 +150,7 @@ function UploadPageContent({ categoryParam }: { categoryParam: string | null }) 
       await submitFeedback(feedbackCategory, feedbackMessage, token);
       setFeedbackSent(true);
       setFeedbackDismissed(true);
+      toast.success("Feedback submitted", "Thank you for helping improve LabReport AI.");
       setTimeout(() => {
         setIsFeedbackOpen(false);
         setFeedbackSent(false);
@@ -155,6 +158,7 @@ function UploadPageContent({ categoryParam }: { categoryParam: string | null }) 
       }, 1500);
     } catch (err) {
       console.error("Failed to submit feedback:", err);
+      toast.error("Feedback failed", err instanceof Error ? err.message : "Could not submit feedback.");
     }
   };
 
@@ -192,13 +196,20 @@ function UploadPageContent({ categoryParam }: { categoryParam: string | null }) 
 
       if (uploadRes.extracted_rows && uploadRes.extracted_rows.length > 0) {
         setCandidateRows(uploadRes.extracted_rows);
+        toast.success(
+          `Extracted ${uploadRes.extracted_rows.length} test row${uploadRes.extracted_rows.length === 1 ? "" : "s"}`,
+          "Please verify values against your report before confirming."
+        );
       } else {
         // Never invent results for a user's real report. The review step allows manual entry.
         setCandidateRows([]);
+        toast.info("Manual review ready", "No values were extracted automatically; add rows directly below.");
       }
       setPhase("review");
     } catch (err: unknown) {
-      setError(getErrorMessage(err, "File upload failed. Please try again."));
+      const msg = getErrorMessage(err, "File upload failed. Please try again.");
+      setError(msg);
+      toast.error("Upload failed", msg);
       setPhase("upload");
     }
   };
@@ -327,8 +338,11 @@ function UploadPageContent({ categoryParam }: { categoryParam: string | null }) 
       setResults(confirmed.results || []);
       setOverallStatus(confirmed.overall_status || "normal");
       setPhase("results");
+      toast.success("Report evaluated", `${validRows.length} biomarker${validRows.length === 1 ? "" : "s"} compared against printed ranges.`);
     } catch (err: unknown) {
-      setError(getErrorMessage(err, "Failed to confirm report rows."));
+      const msg = getErrorMessage(err, "Failed to confirm report rows.");
+      setError(msg);
+      toast.error("Evaluation failed", msg);
     }
   };
 
@@ -339,8 +353,11 @@ function UploadPageContent({ categoryParam }: { categoryParam: string | null }) 
     try {
       const res = await explainReport<{ results: ResultRow[] }>(reportId, token);
       setResults(res.results || []);
+      toast.success("Plain-English explanations ready", "Review each biomarker interpretation below.");
     } catch (err: unknown) {
-      setError(getErrorMessage(err, "The explanation service encountered an error."));
+      const msg = getErrorMessage(err, "The explanation service encountered an error.");
+      setError(msg);
+      toast.error("Explanation error", msg);
     } finally {
       setLoadingExplains(false);
     }
@@ -353,8 +370,11 @@ function UploadPageContent({ categoryParam }: { categoryParam: string | null }) 
       const res = await getChecklist<ChecklistResponse>(reportId, token);
       setChecklist(res.questions?.map((question) => ({ id: question.id, text: question.text, checked: false })) || []);
       setShowChecklist(true);
+      toast.success("Doctor checklist ready");
     } catch {
-      setError("Could not retrieve doctor questions checklist.");
+      const msg = "Could not retrieve doctor questions checklist.";
+      setError(msg);
+      toast.error("Checklist failed", msg);
     }
   };
 

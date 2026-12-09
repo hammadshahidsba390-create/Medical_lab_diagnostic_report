@@ -240,6 +240,13 @@ class AdminStats(BaseModel):
     reports_today: int
     extraction_failures: int
     top_biomarkers: list[dict[str, Any]]
+    active_reports: int = 0
+    deleted_reports: int = 0
+    total_biomarkers_evaluated: int = 0
+    flagged_biomarkers: int = 0
+    category_breakdown: list[dict[str, Any]] = []
+    status_breakdown: dict[str, int] = {}
+    daily_activity: list[dict[str, Any]] = []
 
 
 class BiomarkerCreate(BaseModel):

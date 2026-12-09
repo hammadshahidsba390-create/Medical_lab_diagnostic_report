@@ -291,6 +291,24 @@ export async function createBiomarker(
   }, token);
 }
 
+export async function updateBiomarker(
+  biomarkerId: string,
+  data: {
+    name?: string;
+    category?: string;
+    unit?: string;
+    description?: string;
+    source_url?: string;
+    aliases?: string[];
+  },
+  token: string
+): Promise<{ message: string; biomarker: BiomarkerItem }> {
+  return apiFetch<{ message: string; biomarker: BiomarkerItem }>(`/api/v1/admin/biomarkers/${biomarkerId}`, {
+    method: 'PUT',
+    body: JSON.stringify(data),
+  }, token);
+}
+
 export async function deleteBiomarker(
   biomarkerId: string,
   token: string

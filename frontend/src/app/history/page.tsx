@@ -41,6 +41,7 @@ import {
   DialogFooter
 } from "@/components/ui/dialog";
 import { useAuth } from "@/providers/AuthProvider";
+import { useToast } from "@/components/ui/ToastProvider";
 import { listReports, getReport, deleteReport, batchDeleteReports, submitFeedback } from "@/lib/api";
 import type { ReportListItem, ReportDetail, ReportListResponse } from "@/types";
 import { REPORT_CATEGORIES, isReportCategoryId, type ReportCategoryId } from "@/lib/report-categories";
@@ -89,6 +90,7 @@ const getExplanationText = (exp?: unknown): string => {
 
 function HistoryContent() {
   const { token, isAdmin } = useAuth();
+  const toast = useToast();
   const searchParams = useSearchParams();
   const tabParam = (searchParams.get("tab") as HistoryCategory) || "all";
 
@@ -158,6 +160,7 @@ function HistoryContent() {
       setSelectedReport(data);
     } catch (err) {
       console.error("Could not fetch report details:", err);
+      toast.error("Could not open report", err instanceof Error ? err.message : "Failed to fetch report details.");
     } finally {
       setIsDetailLoading(false);
     }
@@ -175,9 +178,12 @@ function HistoryContent() {
       if (selectedReport?.id === reportToDelete) {
         setIsDetailOpen(false);
       }
+      toast.success("Report deleted", "The report record has been removed.");
     } catch (err) {
       console.error("Failed to delete report:", err);
-      setDeleteError(err instanceof Error ? err.message : "Failed to delete report. Please try again.");
+      const msg = err instanceof Error ? err.message : "Failed to delete report. Please try again.";
+      setDeleteError(msg);
+      toast.error("Delete failed", msg);
     } finally {
       setIsDeleting(false);
     }
@@ -202,9 +208,15 @@ function HistoryContent() {
         setIsDetailOpen(false);
       }
       setIsBatchDeleteOpen(false);
+      toast.success(
+        `Deleted ${res.deleted_count} report${res.deleted_count === 1 ? "" : "s"}`,
+        res.skipped_ids.length > 0 ? `${res.skipped_ids.length} item(s) could not be deleted.` : undefined
+      );
     } catch (err) {
       console.error("Failed to delete selected reports:", err);
-      setBatchDeleteError(err instanceof Error ? err.message : "Batch deletion failed. Please try again.");
+      const msg = err instanceof Error ? err.message : "Batch deletion failed. Please try again.";
+      setBatchDeleteError(msg);
+      toast.error("Batch delete failed", msg);
     } finally {
       setIsBatchDeleting(false);
     }
@@ -216,6 +228,7 @@ function HistoryContent() {
     try {
       await submitFeedback(feedbackCategory, feedbackMessage, token);
       setFeedbackSent(true);
+      toast.success("Feedback submitted", "Thank you for helping improve LabReport AI.");
       setTimeout(() => {
         setIsFeedbackOpen(false);
         setFeedbackSent(false);
@@ -223,6 +236,7 @@ function HistoryContent() {
       }, 1500);
     } catch (err) {
       console.error("Failed to submit feedback:", err);
+      toast.error("Feedback failed", err instanceof Error ? err.message : "Could not submit feedback.");
     }
   };
 

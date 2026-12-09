@@ -59,18 +59,27 @@ class FeedbackSubmit(BaseModel):
     "/stats",
     response_model=AdminStats,
     summary="Get operational admin statistics",
-    description="Usage statistics: total reports, reports today, extraction failures, top biomarkers.",
+    description="Usage statistics: total reports, reports today, extraction failures, top biomarkers, and telemetry breakdowns.",
 )
 async def get_stats(user: UserProfile = Depends(require_admin)) -> AdminStats:
     metrics = storage.get_metrics()
-    biomarkers = get_all_biomarkers()
-    top_list = [{"name": b.name, "category": b.category, "count": 1} for b in biomarkers[:5]]
+    top_list = metrics.get("top_biomarkers") or []
+    if not top_list:
+        biomarkers = get_all_biomarkers()
+        top_list = [{"name": b.name, "category": b.category, "count": 0} for b in biomarkers[:5]]
 
     return AdminStats(
         total_reports=metrics["total_reports"],
-        reports_today=metrics["active_reports"],
-        extraction_failures=0,
+        reports_today=metrics["reports_today"],
+        extraction_failures=metrics["extraction_failures"],
         top_biomarkers=top_list,
+        active_reports=metrics["active_reports"],
+        deleted_reports=metrics["deleted_reports"],
+        total_biomarkers_evaluated=metrics["total_biomarkers_evaluated"],
+        flagged_biomarkers=metrics["flagged_biomarkers"],
+        category_breakdown=metrics["category_breakdown"],
+        status_breakdown=metrics["status_breakdown"],
+        daily_activity=metrics["daily_activity"],
     )
 
 

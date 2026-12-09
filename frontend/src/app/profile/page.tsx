@@ -4,14 +4,11 @@ import React, { useState } from "react";
 import {
   User,
   Shield,
-  KeyRound,
   Mail,
   Trash2,
   AlertTriangle,
   CheckCircle2,
-  Lock,
   LogOut,
-  Bell,
   Sliders
 } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
@@ -21,6 +18,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/com
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
+import { useToast } from "@/components/ui/ToastProvider";
 import {
   Dialog,
   DialogContent,
@@ -34,6 +32,7 @@ import { deleteAccount } from "@/lib/api";
 
 export default function ProfilePage() {
   const { user, token, logout, isAdmin } = useAuth();
+  const toast = useToast();
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [savedSuccess, setSavedSuccess] = useState(false);
@@ -44,7 +43,14 @@ export default function ProfilePage() {
 
   const handleSavePreferences = (e: React.FormEvent) => {
     e.preventDefault();
+    try {
+      localStorage.setItem("medreport_explanation_detail", explanationDetail);
+      localStorage.setItem("medreport_email_alerts", String(emailAlerts));
+    } catch {
+      // ignore storage errors
+    }
     setSavedSuccess(true);
+    toast.success("Preferences updated", "Your explanation and notification preferences have been saved.");
     setTimeout(() => setSavedSuccess(false), 2000);
   };
 
@@ -53,9 +59,11 @@ export default function ProfilePage() {
     setIsDeleting(true);
     try {
       await deleteAccount(token);
+      toast.success("Account deleted", "Your account and saved report records have been removed.");
       logout();
     } catch (err) {
       console.error("Account deletion failed:", err);
+      toast.error("Account deletion failed", err instanceof Error ? err.message : "Please try again.");
     } finally {
       setIsDeleting(false);
     }
