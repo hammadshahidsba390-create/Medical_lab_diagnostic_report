@@ -336,6 +336,15 @@ export async function submitFeedback(category: string, message: string, token: s
   }, token);
 }
 
+export async function deleteFeedback(
+  feedbackId: string,
+  token: string
+): Promise<{ message: string; feedback_id: string }> {
+  return apiFetch<{ message: string; feedback_id: string }>(`/api/v1/admin/feedback/${feedbackId}`, {
+    method: 'DELETE',
+  }, token);
+}
+
 export async function deleteAccount(token: string) {
   return apiFetch('/api/v1/users/me', {
     method: 'DELETE',

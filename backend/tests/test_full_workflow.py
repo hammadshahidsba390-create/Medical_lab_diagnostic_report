@@ -309,3 +309,32 @@ class TestAdminSecurity:
         assert "status_breakdown" in data
         assert "daily_activity" in data
         assert len(data["daily_activity"]) == 7
+
+    def test_admin_feedback_moderation(self, auth_headers, admin_headers):
+        # Patient submits feedback
+        sub_res = client.post(
+            "/api/v1/admin/feedback",
+            headers=auth_headers,
+            json={"category": "clinical_accuracy", "message": "Test moderation item from pytest."},
+        )
+        assert sub_res.status_code == 201
+        fb_id = sub_res.json()["feedback"]["id"]
+
+        try:
+            # Patient cannot moderate/delete feedback
+            forbid_res = client.delete(f"/api/v1/admin/feedback/{fb_id}", headers=auth_headers)
+            assert forbid_res.status_code == 403
+
+            # Admin can list feedback and see the entry
+            list_res = client.get("/api/v1/admin/feedback", headers=admin_headers)
+            assert list_res.status_code == 200
+            ids = [str(item.get("id")) for item in list_res.json()["feedback"]]
+            assert fb_id in ids
+        finally:
+            # Admin dismisses/deletes the synthetic test feedback cleanly
+            del_res = client.delete(f"/api/v1/admin/feedback/{fb_id}", headers=admin_headers)
+            assert del_res.status_code == 200
+
+        # Subsequent delete of already-dismissed entry returns 404
+        missing_res = client.delete(f"/api/v1/admin/feedback/{fb_id}", headers=admin_headers)
+        assert missing_res.status_code == 404

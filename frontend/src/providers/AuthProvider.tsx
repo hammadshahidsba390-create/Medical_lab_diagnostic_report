@@ -1,6 +1,7 @@
 "use client";
 
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from "react";
+import { useRouter } from "next/navigation";
 import { useUser, useClerk } from "@clerk/nextjs";
 import type { UserProfile } from "@/types";
 import { API_URL } from "@/lib/supabase";
@@ -20,6 +21,7 @@ interface AuthContextType {
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
+  const router = useRouter();
   const { user: clerkUser, isLoaded: clerkLoaded, isSignedIn: clerkSignedIn } = useUser();
   const clerk = useClerk();
 
@@ -52,8 +54,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } catch {
       // ignore
     }
-    window.location.href = "/login";
-  }, [clerk, clerkSignedIn]);
+    router.replace("/login");
+  }, [clerk, clerkSignedIn, router]);
 
   const refreshUser = useCallback(async () => {
     const storedToken = localStorage.getItem("auth_token");

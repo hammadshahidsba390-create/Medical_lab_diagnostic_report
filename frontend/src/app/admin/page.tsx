@@ -32,6 +32,7 @@ import { useAuth } from "@/providers/AuthProvider";
 import {
   getAdminStats,
   getAdminFeedback,
+  deleteFeedback,
   listReports,
   getAdminBiomarkers,
   createBiomarker,
@@ -62,6 +63,8 @@ export default function AdminPage() {
   const [error, setError] = useState<string | null>(null);
   const [catalogSearch, setCatalogSearch] = useState("");
   const [reportSearch, setReportSearch] = useState("");
+  const [feedbackTopicFilter, setFeedbackTopicFilter] = useState("all");
+  const [dismissingFeedbackId, setDismissingFeedbackId] = useState<string | null>(null);
 
   // Add / Edit Biomarker Modal State
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
@@ -220,6 +223,38 @@ export default function AdminPage() {
     }
   };
 
+  const handleDismissFeedback = async (feedbackId?: string) => {
+    if (!token || !feedbackId) return;
+    setDismissingFeedbackId(feedbackId);
+    try {
+      await deleteFeedback(feedbackId, token);
+      setFeedback((prev) => prev.filter((item) => item.id !== feedbackId));
+      toast.success("Feedback dismissed", "Entry removed from moderation queue.");
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Failed to dismiss feedback.";
+      toast.error("Dismiss failed", msg);
+    } finally {
+      setDismissingFeedbackId(null);
+    }
+  };
+
+  useEffect(() => {
+    const handleEscapeKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      if (isAddModalOpen && !isSubmitting) {
+        setIsAddModalOpen(false);
+        setEditingBiomarker(null);
+      } else if (biomarkerToDelete && !isDeletingBiomarker) {
+        setBiomarkerToDelete(null);
+      }
+    };
+    if (isAddModalOpen || biomarkerToDelete) {
+      window.addEventListener("keydown", handleEscapeKey);
+      return () => window.removeEventListener("keydown", handleEscapeKey);
+    }
+    return undefined;
+  }, [isAddModalOpen, isSubmitting, biomarkerToDelete, isDeletingBiomarker]);
+
   useEffect(() => {
     if (authLoading || !token) return;
     let cancelled = false;
@@ -253,6 +288,11 @@ export default function AdminPage() {
     }
     return counts;
   }, [feedback]);
+
+  const filteredFeedback = useMemo(() => {
+    if (feedbackTopicFilter === "all") return feedback;
+    return feedback.filter((item) => (item.category || "general") === feedbackTopicFilter);
+  }, [feedback, feedbackTopicFilter]);
 
   const filteredBiomarkers = useMemo(() => {
     if (!catalogSearch.trim()) return biomarkers;
@@ -658,13 +698,28 @@ export default function AdminPage() {
           {/* User Feedback & Architecture (5 cols) */}
           <div className="lg:col-span-5 space-y-4">
             <Card className="border-slate-200 bg-white shadow-sm">
-              <CardHeader className="pb-3">
-                <CardTitle className="text-base font-bold text-slate-900">
-                  User Feedback &amp; Observations
-                </CardTitle>
-                <CardDescription className="text-xs text-slate-500">
-                  Clinical accuracy reports submitted by users
-                </CardDescription>
+              <CardHeader className="pb-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <CardTitle className="text-base font-bold text-slate-900">
+                    User Feedback &amp; Moderation
+                  </CardTitle>
+                  <CardDescription className="text-xs text-slate-500">
+                    Review, filter, or dismiss user feedback submissions
+                  </CardDescription>
+                </div>
+                <select
+                  aria-label="Filter feedback by topic"
+                  value={feedbackTopicFilter}
+                  onChange={(e) => setFeedbackTopicFilter(e.target.value)}
+                  className="h-8 rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-[11px] font-semibold text-slate-700 focus:border-blue-500 focus:outline-hidden"
+                >
+                  <option value="all">All Topics ({feedback.length})</option>
+                  <option value="clinical_accuracy">Accuracy</option>
+                  <option value="explanation_clarity">AI Clarity</option>
+                  <option value="missing_biomarker">Catalog Gap</option>
+                  <option value="checklist_feedback">Checklist</option>
+                  <option value="general">General</option>
+                </select>
               </CardHeader>
 
               <CardContent className="pt-1">
@@ -673,23 +728,25 @@ export default function AdminPage() {
                     <Skeleton className="h-14 w-full" />
                     <Skeleton className="h-14 w-full" />
                   </div>
-                ) : feedback.length === 0 ? (
+                ) : filteredFeedback.length === 0 ? (
                   <div className="py-12 text-center text-xs text-slate-400">
-                    No user feedback submissions logged yet.
+                    {feedback.length === 0
+                      ? "No user feedback submissions logged yet."
+                      : "No feedback entries match the selected topic filter."}
                   </div>
                 ) : (
                   <div className="space-y-3 max-h-96 overflow-y-auto pr-1">
-                    {feedback.map((item, idx) => (
+                    {filteredFeedback.map((item, idx) => (
                       <div
                         key={item.id || idx}
                         className="rounded-xl border border-slate-200 bg-slate-50/80 p-3.5 space-y-2 hover:bg-white hover:border-slate-300 transition-all shadow-2xs"
                       >
-                        <div className="flex items-center justify-between text-xs">
-                          <div className="flex items-center gap-1.5">
-                            <span className="font-bold text-slate-900 capitalize text-xs">
+                        <div className="flex items-center justify-between text-xs gap-2">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <span className="font-bold text-slate-900 capitalize text-xs truncate">
                               {item.category?.replace(/_/g, " ") || "Feedback"}
                             </span>
-                            <span className="inline-flex items-center rounded px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider bg-white border border-slate-200 text-slate-700">
+                            <span className="inline-flex items-center rounded px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider bg-white border border-slate-200 text-slate-700 shrink-0">
                               {item.category === "clinical_accuracy"
                                 ? "Accuracy"
                                 : item.category === "explanation_clarity"
@@ -701,7 +758,7 @@ export default function AdminPage() {
                                 : "General"}
                             </span>
                           </div>
-                          <span className="text-[10px] text-slate-400">
+                          <span className="text-[10px] text-slate-400 shrink-0">
                             {item.created_at
                               ? new Date(item.created_at).toLocaleDateString(undefined, {
                                   month: "short",
@@ -715,8 +772,23 @@ export default function AdminPage() {
                         <p className="text-xs text-slate-700 leading-relaxed font-normal bg-white p-2.5 rounded-lg border border-slate-100">
                           &ldquo;{item.message}&rdquo;
                         </p>
-                        <div className="flex items-center justify-between text-[10px] text-slate-500 font-mono">
-                          <span>User: <strong>{item.user_email || `User ${item.user_id?.slice(0, 8)}...`}</strong></span>
+                        <div className="flex items-center justify-between text-[10px] text-slate-500 font-mono gap-2">
+                          <span className="truncate">
+                            User: <strong>{item.user_email || `User ${item.user_id?.slice(0, 8)}...`}</strong>
+                          </span>
+                          {item.id && (
+                            <button
+                              type="button"
+                              disabled={dismissingFeedbackId === item.id}
+                              onClick={() => void handleDismissFeedback(item.id)}
+                              aria-label={`Dismiss feedback ${item.id}`}
+                              title="Mark resolved & dismiss feedback"
+                              className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-0.5 font-sans text-[10px] font-semibold text-slate-600 hover:border-red-200 hover:bg-red-50 hover:text-red-700 transition-colors cursor-pointer disabled:opacity-50 shrink-0"
+                            >
+                              <Trash2 aria-hidden="true" className="h-3 w-3" />
+                              {dismissingFeedbackId === item.id ? "Dismissing..." : "Dismiss"}
+                            </button>
+                          )}
                         </div>
                       </div>
                     ))}
@@ -746,16 +818,27 @@ export default function AdminPage() {
 
       {/* ── Add / Edit Biomarker Modal ─────────────────────────────── */}
       {isAddModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4 animate-in fade-in duration-200">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="add-edit-biomarker-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4 animate-in fade-in duration-200"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !isSubmitting) {
+              setIsAddModalOpen(false);
+              setEditingBiomarker(null);
+            }
+          }}
+        >
           <div className="relative w-full max-w-lg rounded-2xl bg-white p-6 shadow-2xl border border-slate-200 space-y-5">
             {/* Modal Header */}
             <div className="flex items-start justify-between pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2.5">
                 <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-50 text-blue-600">
-                  <FlaskConical className="h-5 w-5" />
+                  <FlaskConical aria-hidden="true" className="h-5 w-5" />
                 </div>
                 <div>
-                  <h3 className="text-base font-bold text-slate-900">
+                  <h3 id="add-edit-biomarker-title" className="text-base font-bold text-slate-900">
                     {editingBiomarker ? `Edit ${editingBiomarker.name}` : "Add New Lab Test"}
                   </h3>
                   <p className="text-xs text-slate-500">
@@ -767,13 +850,14 @@ export default function AdminPage() {
               </div>
               <button
                 type="button"
+                aria-label="Close lab test dialog"
                 onClick={() => {
                   setIsAddModalOpen(false);
                   setEditingBiomarker(null);
                 }}
-                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600 cursor-pointer"
               >
-                <X className="h-4 w-4" />
+                <X aria-hidden="true" className="h-4 w-4" />
               </button>
             </div>
 
@@ -908,26 +992,37 @@ export default function AdminPage() {
 
       {/* ── Remove Biomarker Confirmation Modal ───────────────────── */}
       {biomarkerToDelete && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4 animate-in fade-in duration-200">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="remove-biomarker-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4 animate-in fade-in duration-200"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !isDeletingBiomarker) {
+              setBiomarkerToDelete(null);
+            }
+          }}
+        >
           <div className="relative w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl border border-slate-200 space-y-4">
             <div className="flex items-start justify-between pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2.5">
                 <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-red-50 text-red-600">
-                  <Trash2 className="h-5 w-5" />
+                  <Trash2 aria-hidden="true" className="h-5 w-5" />
                 </div>
                 <div>
-                  <h3 className="text-base font-bold text-slate-900">Remove from Catalog</h3>
+                  <h3 id="remove-biomarker-title" className="text-base font-bold text-slate-900">Remove from Catalog</h3>
                   <p className="text-xs text-slate-500">Normalizer catalog management</p>
                 </div>
               </div>
               <button
                 type="button"
+                aria-label="Close remove biomarker confirmation"
                 onClick={() => {
                   if (!isDeletingBiomarker) setBiomarkerToDelete(null);
                 }}
                 className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600 cursor-pointer"
               >
-                <X className="h-4 w-4" />
+                <X aria-hidden="true" className="h-4 w-4" />
               </button>
             </div>
 

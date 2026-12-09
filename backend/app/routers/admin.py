@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import logging
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import List, Dict, Any
@@ -132,18 +133,15 @@ async def get_feedback(user: UserProfile = Depends(require_admin)):
 async def submit_feedback(body: FeedbackSubmit, user: UserProfile = Depends(get_current_user)):
     user_email = getattr(user, "email", "patient@labreport.ai")
     item = {
-        "id": f"fb-{int(datetime.now(timezone.utc).timestamp())}",
+        "id": f"fb-{int(datetime.now(timezone.utc).timestamp())}-{uuid.uuid4().hex[:6]}",
         "user_id": user.id,
         "user_email": user_email,
         "category": body.category,
         "message": body.message,
         "created_at": datetime.now(timezone.utc).isoformat(),
     }
-    _FEEDBACK_ITEMS.insert(0, item)
-    _save_feedback_locally(_FEEDBACK_ITEMS)
 
     try:
-        import uuid
         from app.database import get_supabase
         sb = get_supabase()
 
@@ -163,11 +161,60 @@ async def submit_feedback(body: FeedbackSubmit, user: UserProfile = Depends(get_
             "message": body.message,
             "created_at": item["created_at"],
         }
-        sb.table("feedback").insert(db_payload).execute()
+        res_fb = sb.table("feedback").insert(db_payload).execute()
+        if res_fb.data and len(res_fb.data) > 0 and res_fb.data[0].get("id"):
+            item["id"] = str(res_fb.data[0]["id"])
     except Exception as exc:
         logger.debug(f"[FEEDBACK] Supabase feedback insert skipped: {exc}")
 
+    _FEEDBACK_ITEMS.insert(0, item)
+    _save_feedback_locally(_FEEDBACK_ITEMS)
+
     return {"message": "Feedback submitted successfully.", "feedback": item}
+
+
+@router.delete(
+    "/feedback/{feedback_id}",
+    summary="Moderate or dismiss user feedback",
+    description="Admin can dismiss resolved or invalid user feedback entries.",
+)
+async def delete_feedback(
+    feedback_id: str,
+    user: UserProfile = Depends(require_admin),
+):
+    fid = str(feedback_id).strip()
+    deleted_any = False
+    matched_fp = None
+
+    try:
+        uuid.UUID(fid)
+        from app.database import get_supabase
+        sb = get_supabase()
+        res = sb.table("feedback").delete().eq("id", fid).execute()
+        if res.data and len(res.data) > 0:
+            deleted_any = True
+            row = res.data[0]
+            matched_fp = (row.get("category", ""), row.get("message", ""))
+    except (ValueError, TypeError):
+        pass
+    except Exception as exc:
+        logger.debug(f"[FEEDBACK] Supabase feedback delete skipped: {exc}")
+
+    remaining: List[Dict[str, Any]] = []
+    for existing in _FEEDBACK_ITEMS:
+        same_id = str(existing.get("id", "")) == fid
+        same_fp = matched_fp is not None and (existing.get("category", ""), existing.get("message", "")) == matched_fp
+        if same_id or same_fp:
+            deleted_any = True
+            continue
+        remaining.append(existing)
+
+    if deleted_any:
+        _FEEDBACK_ITEMS[:] = remaining
+        _save_feedback_locally(_FEEDBACK_ITEMS)
+        return {"message": "Feedback entry dismissed.", "feedback_id": fid}
+
+    raise HTTPException(status_code=404, detail="Feedback submission not found.")
 
 
 @router.get(

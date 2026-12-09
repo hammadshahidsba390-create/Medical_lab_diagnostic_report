@@ -112,13 +112,21 @@ export interface AdminStats {
   total_reports: number;
   reports_today: number;
   extraction_failures: number;
-  top_biomarkers: Array<{ name: string; count: number }>;
+  top_biomarkers: Array<{ name: string; category?: string; count: number }>;
+  active_reports?: number;
+  deleted_reports?: number;
+  total_biomarkers_evaluated?: number;
+  flagged_biomarkers?: number;
+  category_breakdown?: Record<string, number>;
+  status_breakdown?: Record<string, number>;
+  daily_activity?: Array<{ date: string; reports: number; flagged: number }>;
   feedback_count?: number;
 }
 
 export interface FeedbackItem {
   id: string;
   user_id: string;
+  user_email?: string;
   category: string;
   message: string;
   created_at: string;
