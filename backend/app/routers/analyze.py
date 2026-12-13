@@ -8,13 +8,13 @@ This is the core endpoint that works WITHOUT authentication for testing.
 from fastapi import APIRouter
 
 from app.normalizer import normalize
-from app.rules import flag_value, compute_overall_status
+from app.rules import flag_value
 from app.schemas import (
+    AnalysisSummary,
     AnalyzeRequest,
     AnalyzeResponse,
-    AnalysisSummary,
-    FlaggedRow,
     Flag,
+    FlaggedRow,
 )
 
 router = APIRouter()

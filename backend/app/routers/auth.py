@@ -10,23 +10,25 @@ import logging
 import os
 import re
 import secrets
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
-from fastapi import APIRouter, Depends, HTTPException, status
+import httpx
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
+from jose import JWTError, jwt
 from pydantic import BaseModel, field_validator
 
 from app.auth import (
+    _USE_DATABASE,
     create_access_token,
     create_user,
     get_current_user,
     get_user,
-    hash_password,
     update_user_password,
     verify_password,
-    _USE_DATABASE,
 )
 from app.config import settings
 from app.email_service import send_verification_email
+from app.rate_limit import limiter
 from app.schemas import ClerkSyncRequest, ConsentRequest, MeResponse, UserProfile, UserRole
 
 logger = logging.getLogger(__name__)
@@ -196,7 +198,7 @@ def _verify_otp(email: str, code: str) -> bool:
                 .eq("email", email)
                 .eq("code", code)
                 .eq("used", False)
-                .gte("expires_at", datetime.now(timezone.utc).isoformat())
+                .gte("expires_at", datetime.now(UTC).isoformat())
                 .limit(1)
                 .execute()
             )
@@ -209,7 +211,7 @@ def _verify_otp(email: str, code: str) -> bool:
             logger.warning(f"[OTP] Database verify failed, checking fallback: {e}")
 
     stored = _OTP_STORE.get(email)
-    if stored and stored["expires_at"] >= datetime.now(timezone.utc) and stored["code"] == code:
+    if stored and stored["expires_at"] >= datetime.now(UTC) and stored["code"] == code:
         del _OTP_STORE[email]
         return True
     return False
@@ -248,7 +250,8 @@ async def get_auth_config() -> AuthConfigResponse:
     response_model=SendCodeResponse,
     summary="Send 6-digit verification code to email",
 )
-async def send_verification_code_endpoint(payload: SendCodeRequest) -> SendCodeResponse:
+@limiter.limit("10/minute")
+async def send_verification_code_endpoint(request: Request, payload: SendCodeRequest) -> SendCodeResponse:
     if not _is_production():
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -257,7 +260,7 @@ async def send_verification_code_endpoint(payload: SendCodeRequest) -> SendCodeR
 
     email_clean = payload.email.lower().strip()
     code = str(secrets.randbelow(900_000) + 100_000)
-    expires_at = datetime.now(timezone.utc) + timedelta(minutes=10)
+    expires_at = datetime.now(UTC) + timedelta(minutes=10)
 
     # Store OTP
     _store_otp(email_clean, code, expires_at)
@@ -290,13 +293,14 @@ async def send_verification_code_endpoint(payload: SendCodeRequest) -> SendCodeR
     response_model_exclude_none=True,
     summary="Send a password reset code if the account exists",
 )
-async def request_password_reset(payload: ForgotPasswordRequest) -> ForgotPasswordResponse:
+@limiter.limit("10/minute")
+async def request_password_reset(request: Request, payload: ForgotPasswordRequest) -> ForgotPasswordResponse:
     message = "If an account exists for this email, a reset code has been sent."
     user_record = get_user(payload.email)
 
     if user_record:
         code = str(secrets.randbelow(900_000) + 100_000)
-        expires_at = datetime.now(timezone.utc) + timedelta(minutes=10)
+        expires_at = datetime.now(UTC) + timedelta(minutes=10)
         _store_otp(payload.email, code, expires_at)
         email_sent = send_verification_email(payload.email, code, purpose="password_reset")
 
@@ -324,7 +328,8 @@ async def request_password_reset(payload: ForgotPasswordRequest) -> ForgotPasswo
     "/reset-password",
     summary="Reset a password with a one-time email code",
 )
-async def reset_password(payload: ResetPasswordRequest) -> dict[str, str]:
+@limiter.limit("15/minute")
+async def reset_password(request: Request, payload: ResetPasswordRequest) -> dict[str, str]:
     user_record = get_user(payload.email)
     if not user_record or not _verify_otp(payload.email, payload.code):
         raise HTTPException(
@@ -347,7 +352,8 @@ async def reset_password(payload: ResetPasswordRequest) -> dict[str, str]:
     status_code=status.HTTP_201_CREATED,
     summary="Register new user with email/password",
 )
-async def register(payload: RegisterRequest) -> AuthResponse:
+@limiter.limit("15/minute")
+async def register(request: Request, payload: RegisterRequest) -> AuthResponse:
     email_clean = payload.email.lower().strip()
 
     existing = get_user(email_clean)
@@ -385,7 +391,7 @@ async def register(payload: RegisterRequest) -> AuthResponse:
         id=user_record["id"],
         email=email_clean,
         role=assigned_role,
-        created_at=user_record.get("created_at", datetime.now(timezone.utc)),
+        created_at=user_record.get("created_at", datetime.now(UTC)),
     )
     return AuthResponse(access_token=token, user=profile)
 
@@ -395,7 +401,8 @@ async def register(payload: RegisterRequest) -> AuthResponse:
     response_model=AuthResponse,
     summary="Authenticate user with email/password and issue JWT",
 )
-async def login(payload: LoginRequest) -> AuthResponse:
+@limiter.limit("30/minute")
+async def login(request: Request, payload: LoginRequest) -> AuthResponse:
     email_clean = payload.email
     user_record = get_user(email_clean)
 
@@ -413,7 +420,7 @@ async def login(payload: LoginRequest) -> AuthResponse:
         id=user_record["id"],
         email=email_clean,
         role=role,
-        created_at=user_record.get("created_at", datetime.now(timezone.utc)),
+        created_at=user_record.get("created_at", datetime.now(UTC)),
     )
     return AuthResponse(access_token=token, user=profile)
 
@@ -446,42 +453,154 @@ async def accept_consent(
     return {"message": "Consent recorded.", "user_id": user.id}
 
 
+def _verify_clerk_sync_identity(
+    clerk_id: str,
+    email: str,
+    authorization: str | None,
+) -> None:
+    """
+    Verify Clerk sync requests before minting a local JWT.
+    Enforces Clerk token/user verification whenever a non-placeholder Clerk secret is configured.
+    """
+    secret = settings.clerk_secret_key.strip()
+    secret_configured = bool(secret) and "placeholder" not in secret.lower()
+
+    if not secret_configured:
+        if _is_production():
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail={"code": "CLERK_NOT_CONFIGURED", "message": "Clerk authentication is not configured."},
+            )
+        return
+
+    if not authorization or not authorization.lower().startswith("bearer "):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail={"code": "CLERK_TOKEN_REQUIRED", "message": "Verified Clerk session token is required."},
+        )
+
+    clerk_token = authorization.split(" ", 1)[1].strip()
+    try:
+        unverified_claims = jwt.get_unverified_claims(clerk_token)
+    except JWTError:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail={"code": "INVALID_CLERK_TOKEN", "message": "Invalid Clerk session token."},
+        )
+
+    if unverified_claims.get("sub") != clerk_id:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail={"code": "CLERK_SUBJECT_MISMATCH", "message": "Clerk session token subject mismatch."},
+        )
+
+    iss = str(unverified_claims.get("iss") or "").rstrip("/")
+    if not iss.startswith("https://"):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail={"code": "INVALID_CLERK_ISSUER", "message": "Invalid Clerk token issuer."},
+        )
+
+    # Verify Clerk session JWT signature via Clerk JWKS and confirm email ownership via Clerk API
+    try:
+        jwks_res = httpx.get(f"{iss}/.well-known/jwks.json", timeout=5.0)
+        jwks_res.raise_for_status()
+        jwks = jwks_res.json()
+        jwt.decode(
+            clerk_token,
+            jwks,
+            algorithms=["RS256"],
+            options={"verify_aud": False},
+        )
+        user_res = httpx.get(
+            f"https://api.clerk.com/v1/users/{clerk_id}",
+            headers={"Authorization": f"Bearer {secret}"},
+            timeout=5.0,
+        )
+        user_res.raise_for_status()
+        clerk_user_data = user_res.json()
+        verified_emails = {
+            str(entry.get("email_address", "")).strip().lower()
+            for entry in clerk_user_data.get("email_addresses", [])
+            if isinstance(entry, dict)
+        }
+        if email not in verified_emails:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail={"code": "CLERK_EMAIL_MISMATCH", "message": "Clerk email does not match user account."},
+            )
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.warning(f"[AUTH] Clerk verification failed: {exc}")
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail={"code": "CLERK_VERIFICATION_FAILED", "message": "Could not verify Clerk session."},
+        )
+
+
 @router.post(
     "/clerk-sync",
     response_model=AuthResponse,
     summary="Synchronize Clerk authenticated user with backend and issue JWT",
 )
-async def clerk_sync(payload: ClerkSyncRequest) -> AuthResponse:
+@limiter.limit("30/minute")
+async def clerk_sync(
+    request: Request,
+    payload: ClerkSyncRequest,
+    authorization: str | None = Header(default=None),
+) -> AuthResponse:
     email = payload.email.lower().strip()
-    if not email:
+    if not email or not _EMAIL_REGEX.match(email):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail={"code": "INVALID_EMAIL", "message": "Email is required."},
+            detail={"code": "INVALID_EMAIL", "message": "Valid email is required."},
         )
 
-    is_admin = email.lower() == settings.admin_email.lower().strip()
-    role_to_assign = UserRole.admin if is_admin else UserRole.user
+    # Administrators must strictly authenticate via password on /api/v1/auth/login
+    if email == settings.admin_email.lower().strip():
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "code": "ADMIN_PASSWORD_REQUIRED",
+                "message": "Administrator accounts must sign in with email and password.",
+            },
+        )
+
+    _verify_clerk_sync_identity(payload.clerk_id.strip(), email, authorization)
 
     user_record = get_user(email)
     if not user_record:
         user_record = create_user(
             email=email,
             password=secrets.token_urlsafe(32),
-            role=role_to_assign,
+            role=UserRole.user,
         )
-    elif is_admin and (user_record.get("role") != UserRole.admin):
-        user_record["role"] = UserRole.admin
+        if not user_record:
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail={"code": "CREATE_FAILED", "message": "Failed to provision user account."},
+            )
 
-    role = user_record["role"] if isinstance(user_record["role"], UserRole) else UserRole(user_record["role"])
+    existing_role = user_record["role"] if isinstance(user_record["role"], UserRole) else UserRole(user_record["role"])
+    if existing_role == UserRole.admin:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "code": "ADMIN_PASSWORD_REQUIRED",
+                "message": "Administrator accounts must sign in with email and password.",
+            },
+        )
+
     token = create_access_token(
         user_id=user_record["id"],
         email=user_record["email"],
-        role=role,
+        role=UserRole.user,
     )
     profile = UserProfile(
         id=user_record["id"],
         email=user_record["email"],
-        role=role,
-        created_at=datetime.now(timezone.utc),
+        role=UserRole.user,
+        created_at=datetime.now(UTC),
     )
     return AuthResponse(access_token=token, user=profile)

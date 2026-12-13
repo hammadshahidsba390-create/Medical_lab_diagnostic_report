@@ -9,10 +9,9 @@ from __future__ import annotations
 import json
 import logging
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Dict, List, Optional
-from app.schemas import AnalysisRow, FlaggedRow, Flag
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -24,7 +23,7 @@ class ReportRecord:
         user_id: str,
         filename: str,
         file_type: str,
-        file_bytes: Optional[bytes] = None,
+        file_bytes: bytes | None = None,
         report_category: str = "other",
     ):
         self.report_id = report_id
@@ -32,14 +31,14 @@ class ReportRecord:
         self.filename = filename
         self.file_type = file_type
         self.report_category = report_category
-        self.file_bytes: Optional[bytes] = file_bytes
+        self.file_bytes: bytes | None = file_bytes
         self.status = "uploaded"  # uploaded, needs_review, completed, failed, deleted
-        self.extracted_rows: List[Dict[str, Any]] = []
-        self.results: List[Dict[str, Any]] = []
-        self.explanations: Dict[str, str] = {}
-        self.created_at = datetime.now(timezone.utc).isoformat()
-        self.confirmed_at: Optional[str] = None
-        self.deleted_at: Optional[str] = None
+        self.extracted_rows: list[dict[str, Any]] = []
+        self.results: list[dict[str, Any]] = []
+        self.explanations: dict[str, str] = {}
+        self.created_at = datetime.now(UTC).isoformat()
+        self.confirmed_at: str | None = None
+        self.deleted_at: str | None = None
 
     def delete_source_file(self) -> None:
         """Enforces private storage deletion once confirmed or requested."""
@@ -52,22 +51,22 @@ _DELETED_BIOMARKERS_FILE = Path(__file__).parent / "data" / "deleted_biomarkers.
 
 class ReportStorage:
     def __init__(self):
-        self._reports: Dict[str, ReportRecord] = {}
+        self._reports: dict[str, ReportRecord] = {}
         self._report_category_column_missing: bool = False
 
     # ------------------------------------------------------------
     # Biomarker persistence helpers (Supabase + Local fallback)
     # ------------------------------------------------------------
-    def _read_custom_file(self) -> List[dict]:
+    def _read_custom_file(self) -> list[dict]:
         try:
             if _CUSTOM_BIOMARKERS_FILE.exists():
-                with open(_CUSTOM_BIOMARKERS_FILE, "r", encoding="utf-8") as f:
+                with open(_CUSTOM_BIOMARKERS_FILE, encoding="utf-8") as f:
                     return json.load(f)
         except Exception as e:
             logger.debug(f"[STORAGE] Failed to read custom biomarkers: {e}")
         return []
 
-    def _write_custom_file(self, items: List[dict]):
+    def _write_custom_file(self, items: list[dict]):
         try:
             _CUSTOM_BIOMARKERS_FILE.parent.mkdir(parents=True, exist_ok=True)
             with open(_CUSTOM_BIOMARKERS_FILE, "w", encoding="utf-8") as f:
@@ -78,7 +77,7 @@ class ReportStorage:
     def _read_deleted_biomarkers(self) -> set[str]:
         try:
             if _DELETED_BIOMARKERS_FILE.exists():
-                with open(_DELETED_BIOMARKERS_FILE, "r", encoding="utf-8") as f:
+                with open(_DELETED_BIOMARKERS_FILE, encoding="utf-8") as f:
                     data = json.load(f)
                     if isinstance(data, list):
                         return set(str(x) for x in data)
@@ -97,10 +96,10 @@ class ReportStorage:
     def get_deleted_biomarker_ids(self) -> set[str]:
         return self._read_deleted_biomarkers()
 
-    def get_biomarkers(self) -> List[dict]:
+    def get_biomarkers(self) -> list[dict]:
         """Return all biomarker rows from Supabase and custom store, excluding deleted ones."""
         deleted_ids = self.get_deleted_biomarker_ids()
-        records: Dict[str, dict] = {}
+        records: dict[str, dict] = {}
         # 1. Custom file fallback
         for b in self._read_custom_file():
             bid = str(b.get("id", ""))
@@ -201,7 +200,7 @@ class ReportStorage:
             base_file = Path(__file__).parent / "data" / "biomarkers.json"
             try:
                 if base_file.exists():
-                    with open(base_file, "r", encoding="utf-8") as f:
+                    with open(base_file, encoding="utf-8") as f:
                         for row in json.load(f):
                             if str(row.get("id")) == str(biomarker_id):
                                 base_item = dict(row)
@@ -294,7 +293,7 @@ class ReportStorage:
             self._save_to_supabase(record)
         return record
 
-    def get_report(self, report_id: str, user_id: Optional[str] = None, is_admin: bool = False) -> Optional[ReportRecord]:
+    def get_report(self, report_id: str, user_id: str | None = None, is_admin: bool = False) -> ReportRecord | None:
         rec = self._reports.get(report_id)
         if not rec:
             # Fallback check Supabase
@@ -316,7 +315,7 @@ class ReportStorage:
                     rec.extracted_rows = row.get("extracted_rows") or []
                     rec.results = row.get("results") or []
                     rec.explanations = row.get("explanations") or {}
-                    rec.created_at = row.get("created_at") or datetime.now(timezone.utc).isoformat()
+                    rec.created_at = row.get("created_at") or datetime.now(UTC).isoformat()
                     rec.confirmed_at = row.get("confirmed_at")
                     rec.deleted_at = row.get("deleted_at")
                     self._reports[rec.report_id] = rec
@@ -332,7 +331,7 @@ class ReportStorage:
             return None
         return rec
 
-    def list_reports(self, user_id: str) -> List[ReportRecord]:
+    def list_reports(self, user_id: str) -> list[ReportRecord]:
         # Sync any newly seeded reports from Supabase
         try:
             from app.database import get_supabase
@@ -351,7 +350,7 @@ class ReportStorage:
                     r.extracted_rows = row.get("extracted_rows") or []
                     r.results = row.get("results") or []
                     r.explanations = row.get("explanations") or {}
-                    r.created_at = row.get("created_at") or datetime.now(timezone.utc).isoformat()
+                    r.created_at = row.get("created_at") or datetime.now(UTC).isoformat()
                     self._reports[r.report_id] = r
         except Exception:
             pass
@@ -361,7 +360,7 @@ class ReportStorage:
             if r.user_id == user_id and r.status != "deleted"
         ]
 
-    def list_all_reports(self, include_deleted: bool = True) -> List[ReportRecord]:
+    def list_all_reports(self, include_deleted: bool = True) -> list[ReportRecord]:
         try:
             from app.database import get_supabase
             sb = get_supabase()
@@ -379,7 +378,7 @@ class ReportStorage:
                     r.extracted_rows = row.get("extracted_rows") or []
                     r.results = row.get("results") or []
                     r.explanations = row.get("explanations") or {}
-                    r.created_at = row.get("created_at") or datetime.now(timezone.utc).isoformat()
+                    r.created_at = row.get("created_at") or datetime.now(UTC).isoformat()
                     r.deleted_at = row.get("deleted_at")
                     self._reports[r.report_id] = r
         except Exception:
@@ -394,10 +393,10 @@ class ReportStorage:
 
     def _mark_deleted(self, rec: ReportRecord) -> None:
         rec.status = "deleted"
-        rec.deleted_at = datetime.now(timezone.utc).isoformat()
+        rec.deleted_at = datetime.now(UTC).isoformat()
         rec.delete_source_file()
 
-    def delete_report(self, report_id: str, user_id: str, is_admin: bool = False, sync_db: bool = True) -> Optional[ReportRecord]:
+    def delete_report(self, report_id: str, user_id: str, is_admin: bool = False, sync_db: bool = True) -> ReportRecord | None:
         rec = self.get_report(report_id, user_id=user_id, is_admin=is_admin)
         if not rec:
             return None
@@ -407,12 +406,12 @@ class ReportStorage:
         return rec
 
     def delete_reports_batch(
-        self, report_ids: List[str], user_id: str, is_admin: bool = False, sync_db: bool = True
-    ) -> tuple[List[str], List[str], List[ReportRecord]]:
+        self, report_ids: list[str], user_id: str, is_admin: bool = False, sync_db: bool = True
+    ) -> tuple[list[str], list[str], list[ReportRecord]]:
         """Soft-delete multiple reports owned by user_id (or any for admin)."""
-        deleted_ids: List[str] = []
-        skipped_ids: List[str] = []
-        records: List[ReportRecord] = []
+        deleted_ids: list[str] = []
+        skipped_ids: list[str] = []
+        records: list[ReportRecord] = []
         seen: set[str] = set()
         for raw_id in report_ids:
             rid = str(raw_id).strip()
@@ -427,12 +426,12 @@ class ReportStorage:
                 skipped_ids.append(rid)
         return deleted_ids, skipped_ids, records
 
-    def get_metrics(self) -> Dict[str, Any]:
+    def get_metrics(self) -> dict[str, Any]:
         from collections import Counter
         from datetime import timedelta
 
         reports = self.list_all_reports(include_deleted=True)
-        now_utc = datetime.now(timezone.utc)
+        now_utc = datetime.now(UTC)
         today_str = now_utc.date().isoformat()
 
         total = len(reports)
@@ -445,14 +444,14 @@ class ReportStorage:
         )
 
         # Build 7-day rolling buckets
-        day_buckets: Dict[str, Dict[str, int]] = {}
+        day_buckets: dict[str, dict[str, int]] = {}
         for offset in range(6, -1, -1):
             d_str = (now_utc.date() - timedelta(days=offset)).isoformat()
             day_buckets[d_str] = {"reports": 0, "flagged": 0}
 
         category_counts: Counter[str] = Counter()
         biomarker_counts: Counter[str] = Counter()
-        biomarker_cats: Dict[str, str] = {}
+        biomarker_cats: dict[str, str] = {}
         total_eval = 0
         flagged_total = 0
         normal_reports = 0

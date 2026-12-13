@@ -9,35 +9,13 @@ Initializes Supabase database connection on startup.
 import logging
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, Request, Depends
+from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-try:
-    from slowapi import Limiter, _rate_limit_exceeded_handler
-    from slowapi.errors import RateLimitExceeded
-    from slowapi.util import get_remote_address
-except ImportError:
-    class RateLimitExceeded(Exception):
-        pass
-
-    class Limiter:
-        def __init__(self, *args, **kwargs):
-            pass
-
-        def limit(self, *args, **kwargs):
-            def decorator(f):
-                return f
-            return decorator
-
-    def _rate_limit_exceeded_handler(request: Request, exc: Exception):
-        return JSONResponse(status_code=429, content={"detail": "Rate limit exceeded"})
-
-    def get_remote_address(request: Request) -> str:
-        return "127.0.0.1"
-
 from app.config import settings
-from app.routers import analyze, auth, reports, users, admin
+from app.rate_limit import RateLimitExceeded, _rate_limit_exceeded_handler, limiter
+from app.routers import admin, analyze, auth, reports, users
 
 # Configure logging
 logging.basicConfig(
@@ -45,22 +23,6 @@ logging.basicConfig(
     format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
 )
 logger = logging.getLogger(__name__)
-
-# ── Rate limiter (Reverse Proxy / Load Balancer Aware) ─────────────────────────
-def get_client_ip(request: Request) -> str:
-    """Extract real client IP behind load balancers (AWS ALB, Cloudflare, Nginx, GCP)."""
-    forwarded = request.headers.get("x-forwarded-for")
-    if forwarded:
-        return forwarded.split(",")[0].strip()
-    cf_ip = request.headers.get("cf-connecting-ip")
-    if cf_ip:
-        return cf_ip.strip()
-    real_ip = request.headers.get("x-real-ip")
-    if real_ip:
-        return real_ip.strip()
-    return get_remote_address(request)
-
-limiter = Limiter(key_func=get_client_ip, default_limits=["200/minute"])
 
 
 @asynccontextmanager
@@ -130,8 +92,8 @@ app.add_middleware(
     allow_origins=all_origins,
     allow_origin_regex=r"^https?://(localhost|127\.0\.0\.1)(:[0-9]+)?$",
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "Accept"],
 )
 
 
@@ -149,14 +111,15 @@ async def global_exception_handler(_request: Request, exc: Exception) -> JSONRes
 @app.get("/health", tags=["System"])
 async def health_check():
     """Health check endpoint for load balancers and uptime monitoring."""
-    from datetime import datetime, timezone
+    from datetime import UTC, datetime
+
     from app.auth import _USE_DATABASE
     return {
         "status": "ok",
         "service": "medreport-interpreter-api",
         "version": "2.0.0",
         "environment": settings.environment,
-        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "timestamp": datetime.now(UTC).isoformat(),
         "database": "supabase" if _USE_DATABASE else "in-memory",
         "email": "resend" if settings.resend_api_key else "console",
         "ai": "gemini" if settings.gemini_api_key else "mock",
@@ -177,7 +140,7 @@ async def get_categories():
     from app.normalizer import get_all_biomarkers
     biomarkers = get_all_biomarkers()
 
-    DISPLAY_MAP = {
+    display_map = {
         "cbc": ("Blood reports", "Droplets"),
         "urinalysis": ("Urine reports", "FlaskConical"),
         "metabolic": ("Metabolic panel", "Activity"),
@@ -199,7 +162,7 @@ async def get_categories():
         cat_key = cat_raw.strip().lower()
         if cat_key not in seen:
             seen.add(cat_key)
-            label, icon = DISPLAY_MAP.get(cat_key, (f"{cat_raw} panel", "Activity"))
+            label, icon = display_map.get(cat_key, (f"{cat_raw} panel", "Activity"))
             category_id = "blood" if cat_key == "cbc" else ("urine" if cat_key == "urinalysis" else cat_key.replace(" ", "-"))
             category_list.append({
                 "id": category_id,

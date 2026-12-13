@@ -14,8 +14,7 @@ from __future__ import annotations
 import argparse
 import json
 import random
-import sys
-from dataclasses import dataclass, asdict
+from dataclasses import asdict, dataclass
 from pathlib import Path
 
 # Try to import Pillow — optional dependency
@@ -141,7 +140,7 @@ def render_report_image(rows: list[TestRow], layout: str, width: int = 800, rng:
         font = ImageFont.truetype("arial.ttf", 14)
         font_bold = ImageFont.truetype("arialbd.ttf", 16)
         font_title = ImageFont.truetype("arialbd.ttf", 22)
-    except (IOError, OSError):
+    except OSError:
         font = ImageFont.load_default()
         font_bold = font
         font_title = font

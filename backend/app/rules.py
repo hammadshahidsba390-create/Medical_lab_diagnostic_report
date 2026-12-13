@@ -23,7 +23,6 @@ from dataclasses import dataclass
 
 from app.schemas import Flag
 
-
 # ── Range parsing ─────────────────────────────────────────────────────────────
 
 @dataclass

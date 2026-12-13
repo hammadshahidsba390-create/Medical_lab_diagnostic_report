@@ -9,6 +9,7 @@ import io
 import logging
 import re
 from typing import Any
+
 from PIL import Image
 
 from app.extractor.ai_extractor import extract_with_vision

@@ -5,10 +5,12 @@ explanations, checklist, history, deletion, and admin security boundaries.
 """
 
 import io
+
 import pytest
 from fastapi.testclient import TestClient
-from app.main import app
+
 from app.config import settings
+from app.main import app
 from app.routers import auth as auth_router
 
 client = TestClient(app)

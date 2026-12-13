@@ -6,8 +6,9 @@ Selects PyMuPDF/AI for PDFs and Multimodal Vision for image types.
 from __future__ import annotations
 
 from typing import Any
-from app.extractor.pdf_extractor import extract_from_pdf
+
 from app.extractor.image_extractor import extract_from_image
+from app.extractor.pdf_extractor import extract_from_pdf
 
 
 def extract_report(file_bytes: bytes, filename: str, content_type: str) -> list[dict[str, Any]]:

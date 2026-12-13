@@ -6,8 +6,9 @@ flags agree with the rule engine.
 """
 
 import random
-from tools.generate_reports import generate_report, generate_value, TestRow
+
 from app.rules import flag_value
+from tools.generate_reports import generate_report, generate_value
 
 
 class TestGenerateValue:

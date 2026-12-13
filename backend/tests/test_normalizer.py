@@ -10,7 +10,7 @@ Tests:
 
 import pytest
 
-from app.normalizer import normalize, get_all_biomarkers
+from app.normalizer import get_all_biomarkers, normalize
 
 
 class TestExactAliasMatch:

@@ -119,12 +119,17 @@ export async function getCurrentUser(token: string): Promise<{ user: AuthUser }>
 export async function syncClerkUser(
   clerkId: string,
   email: string,
-  name?: string
+  name?: string,
+  clerkToken?: string
 ): Promise<AuthResponse> {
-  return apiFetch<AuthResponse>('/api/v1/auth/clerk-sync', {
-    method: 'POST',
-    body: JSON.stringify({ clerk_id: clerkId, email, name }),
-  });
+  return apiFetch<AuthResponse>(
+    '/api/v1/auth/clerk-sync',
+    {
+      method: 'POST',
+      body: JSON.stringify({ clerk_id: clerkId, email, name }),
+    },
+    clerkToken
+  );
 }
 
 // ── Analyze (public) ──────────────────────────────────────────────────────────

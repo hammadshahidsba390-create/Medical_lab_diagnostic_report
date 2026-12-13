@@ -2,7 +2,7 @@
 
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from "react";
 import { useRouter } from "next/navigation";
-import { useUser, useClerk } from "@clerk/nextjs";
+import { useUser, useClerk, useAuth as useClerkAuth } from "@clerk/nextjs";
 import type { UserProfile } from "@/types";
 import { API_URL } from "@/lib/supabase";
 import { syncClerkUser } from "@/lib/api";
@@ -23,6 +23,7 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const { user: clerkUser, isLoaded: clerkLoaded, isSignedIn: clerkSignedIn } = useUser();
+  const { getToken } = useClerkAuth();
   const clerk = useClerk();
 
   const [user, setUser] = useState<UserProfile | null>(null);
@@ -122,7 +123,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         syncingClerkRef.current = true;
         setIsLoading(true);
         try {
-          const res = await syncClerkUser(clerkUser.id, email, clerkUser.fullName || undefined);
+          const clerkToken = (await getToken()) ?? undefined;
+          const res = await syncClerkUser(
+            clerkUser.id,
+            email,
+            clerkUser.fullName || undefined,
+            clerkToken
+          );
           if (cancelled) return;
           login(res.access_token, res.user, "clerk");
           if (typeof window !== "undefined") {
@@ -157,7 +164,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, [clerkLoaded, clerkSignedIn, clerkUser, login, refreshUser]);
+  }, [clerkLoaded, clerkSignedIn, clerkUser, getToken, login, refreshUser]);
 
   return (
     <AuthContext.Provider

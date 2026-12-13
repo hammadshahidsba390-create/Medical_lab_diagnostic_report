@@ -5,7 +5,6 @@ Tests the full API contract: valid input, flags, summary, disclaimer,
 and invalid input handling.
 """
 
-import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app

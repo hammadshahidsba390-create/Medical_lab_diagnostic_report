@@ -4,8 +4,8 @@ Users router — profile management and account deletion.
 
 from fastapi import APIRouter, Depends
 
-from app.schemas import UserProfile
 from app.auth import get_current_user
+from app.schemas import UserProfile
 
 router = APIRouter(prefix="/users")
 

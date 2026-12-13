@@ -7,9 +7,7 @@ Falls back to in-memory storage when Supabase is not available.
 from __future__ import annotations
 
 import logging
-import secrets
-from datetime import datetime, timedelta, timezone
-from typing import Optional
+from datetime import UTC, datetime, timedelta
 
 import bcrypt
 from fastapi import Depends, HTTPException, status
@@ -30,7 +28,7 @@ _USE_DATABASE = False
 
 # ── Password Hashing (bcrypt) ────────────────────────────────────────────────
 
-def hash_password(password: str, salt: Optional[str] = None) -> tuple[str, str]:
+def hash_password(password: str, salt: str | None = None) -> tuple[str, str]:
     """Hashes password with bcrypt. Returns (hash, salt) tuple."""
     if salt is None:
         salt = bcrypt.gensalt().decode("utf-8")
@@ -70,7 +68,7 @@ def _init_fallback_users():
         "password_hash": pw_hash,
         "salt": salt,
         "role": UserRole.admin,
-        "created_at": datetime.now(timezone.utc),
+        "created_at": datetime.now(UTC),
     }
     if "demo@labreport.ai" not in _USER_STORE:
         d_pw_hash, d_salt = hash_password("User123!")
@@ -80,7 +78,7 @@ def _init_fallback_users():
             "password_hash": d_pw_hash,
             "salt": d_salt,
             "role": UserRole.user,
-            "created_at": datetime.now(timezone.utc),
+            "created_at": datetime.now(UTC),
         }
 
 # Initialize in-memory fallback users at module load
@@ -165,21 +163,21 @@ def set_database_mode(enabled: bool):
 
 def create_access_token(user_id: str, email: str, role: UserRole) -> str:
     """Generates JWT access token signed with Supabase JWT secret."""
-    expire = datetime.now(timezone.utc) + timedelta(days=7)
+    expire = datetime.now(UTC) + timedelta(days=7)
     payload = {
         "sub": user_id,
         "email": email,
         "role": role.value,
         "aud": "authenticated",
         "exp": expire,
-        "iat": datetime.now(timezone.utc),
+        "iat": datetime.now(UTC),
     }
     return jwt.encode(payload, settings.supabase_jwt_secret, algorithm="HS256")
 
 
 # ── User Lookup (Database or Fallback) ────────────────────────────────────────
 
-def _get_user_from_db(email: str) -> Optional[dict]:
+def _get_user_from_db(email: str) -> dict | None:
     """Fetches user from Supabase PostgreSQL."""
     try:
         from app.database import get_supabase
@@ -201,7 +199,7 @@ def _get_user_from_db(email: str) -> Optional[dict]:
         return None
 
 
-def _create_user_in_db(email: str, password_hash: str, salt: str, role: UserRole) -> Optional[dict]:
+def _create_user_in_db(email: str, password_hash: str, salt: str, role: UserRole) -> dict | None:
     """Creates a new user in Supabase PostgreSQL."""
     try:
         from app.database import get_supabase
@@ -229,7 +227,7 @@ def _create_user_in_db(email: str, password_hash: str, salt: str, role: UserRole
         return None
 
 
-def get_user(email: str) -> Optional[dict]:
+def get_user(email: str) -> dict | None:
     """Gets user from in-memory cache first, then database."""
     cached = _USER_STORE.get(email)
     if cached and not (_USE_DATABASE and cached.get("id") in ("admin-001", "user-001")):
@@ -242,7 +240,7 @@ def get_user(email: str) -> Optional[dict]:
     return cached
 
 
-def create_user(email: str, password: str, role: UserRole = UserRole.user) -> Optional[dict]:
+def create_user(email: str, password: str, role: UserRole = UserRole.user) -> dict | None:
     """Creates user in database or in-memory fallback."""
     pw_hash, salt = hash_password(password)
 
@@ -261,7 +259,7 @@ def create_user(email: str, password: str, role: UserRole = UserRole.user) -> Op
         "password_hash": pw_hash,
         "salt": salt,
         "role": role,
-        "created_at": datetime.now(timezone.utc),
+        "created_at": datetime.now(UTC),
     }
     _USER_STORE[email] = user_record
     return user_record
@@ -334,7 +332,7 @@ async def get_current_user(
         id=user_id,
         email=email,
         role=UserRole(role_str) if role_str in ("user", "admin") else UserRole.user,
-        created_at=datetime.now(timezone.utc),
+        created_at=datetime.now(UTC),
     )
 
 
@@ -350,7 +348,7 @@ async def require_admin(user: UserProfile = Depends(get_current_user)) -> UserPr
 
 async def get_optional_user(
     credentials: HTTPAuthorizationCredentials | None = Depends(security),
-) -> Optional[UserProfile]:
+) -> UserProfile | None:
     """Returns the user profile if a valid token is provided, else None."""
     if credentials is None:
         return None

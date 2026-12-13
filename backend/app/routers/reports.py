@@ -5,17 +5,29 @@ deterministic range comparison, educational explanations, checklist, and deletio
 
 from __future__ import annotations
 
-import uuid
 import re
-from datetime import datetime, timezone
-from typing import List, Optional
-from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, UploadFile, status
+import uuid
+from datetime import UTC, datetime
+from pathlib import Path
+
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    File,
+    Form,
+    HTTPException,
+    Request,
+    UploadFile,
+    status,
+)
 
 from app.auth import get_current_user
 from app.config import settings
 from app.explainer.gemini_explainer import generate_explanations_batch
 from app.extractor import extract_report
 from app.normalizer import normalize
+from app.rate_limit import limiter
 from app.rules import flag_value
 from app.schemas import (
     BatchDeleteRequest,
@@ -161,6 +173,74 @@ def detect_report_type(rows: list[dict] | None) -> str:
     return "Complete Blood Count (Blood)"
 
 
+_EXT_MIME_MAP = {
+    ".pdf": "application/pdf",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".png": "image/png",
+    ".webp": "image/webp",
+}
+
+
+def _sniff_mime_type(file_bytes: bytes) -> str | None:
+    """Inspect binary file magic bytes rather than trusting extension or HTTP header."""
+    if b"%PDF-" in file_bytes[:1024]:
+        return "application/pdf"
+    if file_bytes.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if file_bytes.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if len(file_bytes) >= 12 and file_bytes[:4] == b"RIFF" and file_bytes[8:12] == b"WEBP":
+        return "image/webp"
+    return None
+
+
+def _validate_upload_file(filename: str, content_type: str, file_bytes: bytes) -> tuple[str, str]:
+    """Sanitize filename, validate size/empty bounds, and enforce binary magic-byte checks."""
+    clean_name = Path(filename or "uploaded_report.pdf").name.replace("\x00", "").strip()
+    if not clean_name or clean_name in (".", ".."):
+        clean_name = "uploaded_report.pdf"
+
+    if not file_bytes:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail={"code": "EMPTY_FILE", "message": "Uploaded file is empty."},
+        )
+
+    if len(file_bytes) > settings.max_upload_bytes:
+        raise HTTPException(
+            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+            detail={"code": "FILE_TOO_LARGE", "message": f"Maximum file size is {settings.max_upload_mb} MB."},
+        )
+
+    sniffed_mime = _sniff_mime_type(file_bytes)
+    if sniffed_mime is None:
+        raise HTTPException(
+            status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+            detail={
+                "code": "INVALID_FILE_TYPE",
+                "message": "Unrecognized or unsupported file signature. Only valid PDF, JPEG, PNG, and WebP files are accepted.",
+            },
+        )
+
+    ext = Path(clean_name).suffix.lower()
+    if ext and ext not in _EXT_MIME_MAP:
+        raise HTTPException(
+            status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+            detail={"code": "INVALID_FILE_TYPE", "message": "Only PDF, JPEG, PNG, and WebP extensions are allowed."},
+        )
+    if ext and _EXT_MIME_MAP[ext] != sniffed_mime:
+        raise HTTPException(
+            status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+            detail={
+                "code": "FILE_SIGNATURE_MISMATCH",
+                "message": "File contents do not match the declared file extension.",
+            },
+        )
+
+    return clean_name, sniffed_mime
+
+
 # ── POST /api/v1/reports — Upload report ────────────────────────────────────────
 @router.post(
     "",
@@ -168,7 +248,9 @@ def detect_report_type(rows: list[dict] | None) -> str:
     response_model=UploadResponse,
     status_code=status.HTTP_201_CREATED,
 )
+@limiter.limit("30/minute")
 async def upload_report(
+    request: Request,
     background_tasks: BackgroundTasks,
     file: UploadFile = File(...),
     category: str = Form("blood"),
@@ -185,38 +267,25 @@ async def upload_report(
             detail={"code": "INVALID_CATEGORY", "message": "Choose a supported report category."},
         )
 
-    filename = file.filename or "unknown.pdf"
-    content_type = file.content_type or "application/octet-stream"
-
-    # Enforce allowed types
-    allowed_types = ["application/pdf", "image/jpeg", "image/png", "image/webp"]
-    if content_type not in allowed_types and not any(
-        filename.lower().endswith(ext) for ext in (".pdf", ".jpg", ".jpeg", ".png", ".webp")
-    ):
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail={"code": "INVALID_FILE_TYPE", "message": "Only PDF, JPEG, PNG, and WebP files are accepted."},
-        )
-
     file_bytes = await file.read()
-    if len(file_bytes) > settings.max_upload_bytes:
-        raise HTTPException(
-            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-            detail={"code": "FILE_TOO_LARGE", "message": f"Maximum file size is {settings.max_upload_mb} MB."},
-        )
+    filename, verified_mime = _validate_upload_file(
+        file.filename or "unknown.pdf",
+        file.content_type or "application/octet-stream",
+        file_bytes,
+    )
 
     # Create report in memory first, then persist to Supabase via BackgroundTasks after extraction
     record = storage.create_report(
         user_id=user.id,
         filename=filename,
-        file_type=content_type,
+        file_type=verified_mime,
         file_bytes=file_bytes,
         report_category=category,
         sync_db=False,
     )
 
-    # Perform candidate extraction
-    extracted = extract_report(file_bytes, filename, content_type)
+    # Perform candidate extraction using verified MIME type
+    extracted = extract_report(file_bytes, filename, verified_mime)
     record.extracted_rows = extracted
     record.status = "extracted" if extracted else "needs_review"
     if category in ("auto", "general") and extracted:
@@ -345,7 +414,7 @@ async def get_report(
             detail={"code": "REPORT_NOT_FOUND", "message": "Report not found."},
         )
 
-    results_items: List[ResultItem] = []
+    results_items: list[ResultItem] = []
     for r in record.results:
         exp = None
         if r.get("explanation"):
@@ -403,14 +472,15 @@ async def confirm_rows(
     background_tasks: BackgroundTasks,
     user: UserProfile = Depends(get_current_user),
 ) -> ReportDetail:
-    record = storage.get_report(report_id, user_id=user.id)
+    is_admin = user.role == UserRole.admin
+    record = storage.get_report(report_id, user_id=user.id, is_admin=is_admin)
     if not record:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail={"code": "REPORT_NOT_FOUND", "message": "Report not found or access denied."},
         )
 
-    processed_results: List[dict] = []
+    processed_results: list[dict] = []
     for row in payload.rows:
         # Match canonical biomarker
         match = normalize(row.raw_name)
@@ -443,7 +513,7 @@ async def confirm_rows(
     if detected_category != "other":
         record.report_category = detected_category
     record.status = "completed"
-    record.confirmed_at = datetime.now(timezone.utc).isoformat()
+    record.confirmed_at = datetime.now(UTC).isoformat()
     # Delete uploaded source file now that confirmation is complete
     record.delete_source_file()
     storage.update_report(record, sync_db=False)
@@ -463,7 +533,8 @@ async def generate_report_explanations(
     background_tasks: BackgroundTasks,
     user: UserProfile = Depends(get_current_user),
 ) -> ReportDetail:
-    record = storage.get_report(report_id, user_id=user.id) or storage.get_report(report_id)
+    is_admin = user.role == UserRole.admin
+    record = storage.get_report(report_id, user_id=user.id, is_admin=is_admin)
     if not record:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -487,14 +558,15 @@ async def get_report_checklist(
     report_id: str,
     user: UserProfile = Depends(get_current_user),
 ) -> ChecklistResponse:
-    record = storage.get_report(report_id, user_id=user.id) or storage.get_report(report_id)
+    is_admin = user.role == UserRole.admin
+    record = storage.get_report(report_id, user_id=user.id, is_admin=is_admin)
     if not record:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail={"code": "REPORT_NOT_FOUND", "message": "Report not found."},
         )
 
-    questions: List[QuestionItem] = []
+    questions: list[QuestionItem] = []
     priority = 1
 
     # Add questions for out-of-range findings

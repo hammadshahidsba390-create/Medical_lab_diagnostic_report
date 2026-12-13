@@ -6,7 +6,6 @@ Falls back to console-printed codes when no API key is configured.
 from __future__ import annotations
 
 import logging
-from typing import Optional
 
 import resend
 
@@ -43,7 +42,7 @@ def _build_otp_html(code: str, email: str, purpose: str = "signup") -> str:
                     Clinical Intelligence Platform
                 </p>
             </div>
-            
+
             <!-- Body -->
             <div style="padding:32px 28px;">
                 <h2 style="color:#e2e8f0;font-size:18px;font-weight:700;margin:0 0 12px;">
@@ -52,14 +51,14 @@ def _build_otp_html(code: str, email: str, purpose: str = "signup") -> str:
                 <p style="color:#94a3b8;font-size:14px;line-height:1.6;margin:0 0 24px;">
                     {instruction}
                 </p>
-                
+
                 <!-- Code Box -->
                 <div style="background:#000000;border:2px solid rgba(99,102,241,0.5);border-radius:12px;padding:20px;text-align:center;margin-bottom:24px;">
                     <div style="font-size:36px;font-weight:800;letter-spacing:12px;color:#ffffff;font-family:'Courier New',monospace;">
                         {code}
                     </div>
                 </div>
-                
+
                 <p style="color:#64748b;font-size:12px;line-height:1.5;margin:0 0 8px;">
                     ⏱ This code expires in <strong style="color:#e2e8f0;">10 minutes</strong>.
                 </p>
@@ -67,7 +66,7 @@ def _build_otp_html(code: str, email: str, purpose: str = "signup") -> str:
                     If you didn't request this code, you can safely ignore this email.
                 </p>
             </div>
-            
+
             <!-- Footer -->
             <div style="padding:16px 28px;border-top:1px solid rgba(99,102,241,0.15);text-align:center;">
                 <p style="color:#475569;font-size:11px;margin:0;">

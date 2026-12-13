@@ -7,9 +7,8 @@ These are parameterized to achieve high coverage.
 
 import pytest
 
-from app.rules import parse_range, parse_value, flag_value, compute_overall_status
+from app.rules import compute_overall_status, flag_value, parse_range, parse_value
 from app.schemas import Flag
-
 
 # ── parse_range tests ─────────────────────────────────────────────────────────
 

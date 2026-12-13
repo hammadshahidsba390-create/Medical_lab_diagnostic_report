@@ -5,29 +5,28 @@ Pydantic request/response schemas for all API endpoints.
 from __future__ import annotations
 
 from datetime import datetime
-from enum import Enum
+from enum import StrEnum
 from typing import Any
 
 from pydantic import BaseModel, Field, field_validator
 
-
 # ── Enums ─────────────────────────────────────────────────────────────────────
 
-class Flag(str, Enum):
+class Flag(StrEnum):
     low = "low"
     normal = "normal"
     high = "high"
     unknown = "unknown"
 
 
-class OverallStatus(str, Enum):
+class OverallStatus(StrEnum):
     normal = "normal"
     monitor = "monitor"
     elevated = "elevated"
     critical = "critical"
 
 
-class ReportStatus(str, Enum):
+class ReportStatus(StrEnum):
     uploaded = "uploaded"
     extracted = "extracted"
     confirmed = "confirmed"
@@ -35,7 +34,7 @@ class ReportStatus(str, Enum):
     deleted = "deleted"
 
 
-class UserRole(str, Enum):
+class UserRole(StrEnum):
     user = "user"
     admin = "admin"
 

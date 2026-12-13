@@ -8,15 +8,16 @@ from __future__ import annotations
 import json
 import logging
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import List, Dict, Any
+from typing import Any
+
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel
 
-from app.schemas import UserProfile, AdminStats, BiomarkerCreate, BiomarkerUpdate
-from app.auth import require_admin, get_current_user
+from app.auth import get_current_user, require_admin
 from app.normalizer import get_all_biomarkers
+from app.schemas import AdminStats, BiomarkerCreate, BiomarkerUpdate, UserProfile
 from app.storage import storage
 
 logger = logging.getLogger(__name__)
@@ -27,10 +28,10 @@ router = APIRouter(prefix="/admin")
 _FEEDBACK_FILE = Path(__file__).parent.parent / "data" / "feedback.json"
 
 
-def _load_local_feedback() -> List[Dict[str, Any]]:
+def _load_local_feedback() -> list[dict[str, Any]]:
     try:
         if _FEEDBACK_FILE.exists():
-            with open(_FEEDBACK_FILE, "r", encoding="utf-8") as f:
+            with open(_FEEDBACK_FILE, encoding="utf-8") as f:
                 data = json.load(f)
                 if isinstance(data, list):
                     return data
@@ -39,7 +40,7 @@ def _load_local_feedback() -> List[Dict[str, Any]]:
     return []
 
 
-def _save_feedback_locally(items: List[Dict[str, Any]]):
+def _save_feedback_locally(items: list[dict[str, Any]]):
     try:
         _FEEDBACK_FILE.parent.mkdir(parents=True, exist_ok=True)
         with open(_FEEDBACK_FILE, "w", encoding="utf-8") as f:
@@ -48,7 +49,7 @@ def _save_feedback_locally(items: List[Dict[str, Any]]):
         logger.debug(f"[FEEDBACK] Local file write error: {e}")
 
 
-_FEEDBACK_ITEMS: List[Dict[str, Any]] = _load_local_feedback()
+_FEEDBACK_ITEMS: list[dict[str, Any]] = _load_local_feedback()
 
 
 class FeedbackSubmit(BaseModel):
@@ -90,7 +91,7 @@ async def get_stats(user: UserProfile = Depends(require_admin)) -> AdminStats:
     description="Admin can review user feedback submissions.",
 )
 async def get_feedback(user: UserProfile = Depends(require_admin)):
-    items: List[Dict[str, Any]] = []
+    items: list[dict[str, Any]] = []
     supabase_ok = False
     try:
         from app.database import get_supabase
@@ -133,12 +134,12 @@ async def get_feedback(user: UserProfile = Depends(require_admin)):
 async def submit_feedback(body: FeedbackSubmit, user: UserProfile = Depends(get_current_user)):
     user_email = getattr(user, "email", "patient@labreport.ai")
     item = {
-        "id": f"fb-{int(datetime.now(timezone.utc).timestamp())}-{uuid.uuid4().hex[:6]}",
+        "id": f"fb-{int(datetime.now(UTC).timestamp())}-{uuid.uuid4().hex[:6]}",
         "user_id": user.id,
         "user_email": user_email,
         "category": body.category,
         "message": body.message,
-        "created_at": datetime.now(timezone.utc).isoformat(),
+        "created_at": datetime.now(UTC).isoformat(),
     }
 
     try:
@@ -200,7 +201,7 @@ async def delete_feedback(
     except Exception as exc:
         logger.debug(f"[FEEDBACK] Supabase feedback delete skipped: {exc}")
 
-    remaining: List[Dict[str, Any]] = []
+    remaining: list[dict[str, Any]] = []
     for existing in _FEEDBACK_ITEMS:
         same_id = str(existing.get("id", "")) == fid
         same_fp = matched_fp is not None and (existing.get("category", ""), existing.get("message", "")) == matched_fp

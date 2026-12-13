@@ -4,6 +4,7 @@ Reads from environment variables; fails fast if a required secret is missing.
 """
 
 from pathlib import Path
+
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _ENV_FILE = Path(__file__).parent.parent / ".env"

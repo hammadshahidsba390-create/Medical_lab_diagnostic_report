@@ -10,7 +10,8 @@ import base64
 import json
 import logging
 import re
-from typing import Any, List
+from typing import Any
+
 import requests
 
 from app.config import settings

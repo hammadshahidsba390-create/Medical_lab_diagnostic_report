@@ -492,9 +492,8 @@ export default function AdminPage() {
                         </td>
                         <td className="py-3 px-4">
                           <div className="flex items-center gap-2">
-                            <div className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md ${
-                              isUrine ? "bg-amber-100 text-amber-700" : isBlood ? "bg-red-100 text-red-600" : "bg-blue-100 text-blue-600"
-                            }`}>
+                            <div className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md ${isUrine ? "bg-amber-100 text-amber-700" : isBlood ? "bg-red-100 text-red-600" : "bg-blue-100 text-blue-600"
+                              }`}>
                               {isUrine ? <FlaskConical className="h-3 w-3" /> : isBlood ? <Droplets className="h-3 w-3" /> : <FileText className="h-3 w-3" />}
                             </div>
                             <span className="font-semibold text-slate-900 truncate max-w-[180px]">
@@ -750,22 +749,22 @@ export default function AdminPage() {
                               {item.category === "clinical_accuracy"
                                 ? "Accuracy"
                                 : item.category === "explanation_clarity"
-                                ? "AI Clarity"
-                                : item.category === "missing_biomarker"
-                                ? "Catalog Gap"
-                                : item.category === "checklist_feedback"
-                                ? "Checklist"
-                                : "General"}
+                                  ? "AI Clarity"
+                                  : item.category === "missing_biomarker"
+                                    ? "Catalog Gap"
+                                    : item.category === "checklist_feedback"
+                                      ? "Checklist"
+                                      : "General"}
                             </span>
                           </div>
                           <span className="text-[10px] text-slate-400 shrink-0">
                             {item.created_at
                               ? new Date(item.created_at).toLocaleDateString(undefined, {
-                                  month: "short",
-                                  day: "numeric",
-                                  hour: "2-digit",
-                                  minute: "2-digit",
-                                })
+                                month: "short",
+                                day: "numeric",
+                                hour: "2-digit",
+                                minute: "2-digit",
+                              })
                               : "Recent"}
                           </span>
                         </div>

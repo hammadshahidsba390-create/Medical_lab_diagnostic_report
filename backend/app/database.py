@@ -7,7 +7,7 @@ Gracefully degrades if supabase package is not installed.
 from __future__ import annotations
 
 import logging
-from typing import Optional, Any
+from typing import Any
 
 from app.config import settings
 
@@ -15,14 +15,14 @@ logger = logging.getLogger(__name__)
 
 # Graceful import — supabase is optional
 try:
-    from supabase import create_client, Client
+    from supabase import Client, create_client
     _SUPABASE_AVAILABLE = True
 except ImportError:
     _SUPABASE_AVAILABLE = False
     Client = Any  # type: ignore
     logger.warning("[DB] supabase package not installed — using in-memory fallback")
 
-_client: Optional[Any] = None
+_client: Any | None = None
 
 
 def get_supabase():
