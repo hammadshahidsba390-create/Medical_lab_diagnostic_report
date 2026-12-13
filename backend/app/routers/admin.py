@@ -5,6 +5,7 @@ Protected by admin role guard. Enforces privacy boundary (no raw health values e
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import uuid
@@ -64,7 +65,7 @@ class FeedbackSubmit(BaseModel):
     description="Usage statistics: total reports, reports today, extraction failures, top biomarkers, and telemetry breakdowns.",
 )
 async def get_stats(user: UserProfile = Depends(require_admin)) -> AdminStats:
-    metrics = storage.get_metrics()
+    metrics = await asyncio.to_thread(storage.get_metrics)
     top_list = metrics.get("top_biomarkers") or []
     if not top_list:
         biomarkers = get_all_biomarkers()

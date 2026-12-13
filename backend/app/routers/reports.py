@@ -5,6 +5,7 @@ deterministic range comparison, educational explanations, checklist, and deletio
 
 from __future__ import annotations
 
+import asyncio
 import re
 import uuid
 from datetime import UTC, datetime
@@ -327,9 +328,9 @@ async def list_reports(
 ) -> ReportListResponse:
     # Only authenticated admin can access all user reports (including deleted ones)
     if scope == "all" and user.role == UserRole.admin:
-        reports_list = storage.list_all_reports(include_deleted=True)
+        reports_list = await asyncio.to_thread(storage.list_all_reports, True)
     else:
-        reports_list = storage.list_reports(user.id)
+        reports_list = await asyncio.to_thread(storage.list_reports, user.id)
 
     items = []
     for r in reports_list:

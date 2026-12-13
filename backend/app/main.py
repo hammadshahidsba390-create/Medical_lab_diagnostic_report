@@ -74,7 +74,8 @@ async def add_security_headers(request: Request, call_next):
     response.headers["X-XSS-Protection"] = "1; mode=block"
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
     response.headers["Permissions-Policy"] = "geolocation=(), microphone=(), camera=()"
-    if request.url.scheme == "https":
+    forwarded_proto = request.headers.get("x-forwarded-proto", "").split(",")[0].strip().lower()
+    if request.url.scheme == "https" or forwarded_proto == "https":
         response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
     return response
 
@@ -109,6 +110,7 @@ async def global_exception_handler(_request: Request, exc: Exception) -> JSONRes
 
 # ── Health check (AWS / GCP / K8s / Cloudflare Ready) ─────────────────────────
 @app.get("/health", tags=["System"])
+@limiter.exempt
 async def health_check():
     """Health check endpoint for load balancers and uptime monitoring."""
     from datetime import UTC, datetime

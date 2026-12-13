@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import json
 import logging
+import threading
+import time
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
@@ -53,6 +55,17 @@ class ReportStorage:
     def __init__(self):
         self._reports: dict[str, ReportRecord] = {}
         self._report_category_column_missing: bool = False
+        self._user_sync_at: dict[str, float] = {}
+        self._all_sync_at: float = 0.0
+        self._sync_lock = threading.Lock()
+        self._sync_ttl_seconds: float = 5.0
+
+    def invalidate_sync_cache(self, user_id: str | None = None) -> None:
+        self._all_sync_at = 0.0
+        if user_id:
+            self._user_sync_at.pop(user_id, None)
+        else:
+            self._user_sync_at.clear()
 
     # ------------------------------------------------------------
     # Biomarker persistence helpers (Supabase + Local fallback)
@@ -271,6 +284,7 @@ class ReportStorage:
     def update_report(self, record: ReportRecord, sync_db: bool = True):
         """Updates in-memory record and optionally persists to Supabase."""
         self._reports[record.report_id] = record
+        self.invalidate_sync_cache(record.user_id)
         if sync_db:
             self._save_to_supabase(record)
 
@@ -289,9 +303,29 @@ class ReportStorage:
             report_category=report_category,
         )
         self._reports[report_id] = record
+        self.invalidate_sync_cache(user_id)
         if sync_db:
             self._save_to_supabase(record)
         return record
+
+    def _hydrate_row(self, row: dict[str, Any]) -> ReportRecord:
+        """Build a ReportRecord from a Supabase reports row without re-creating duplicate logic."""
+        rec = ReportRecord(
+            report_id=row["id"],
+            user_id=row["user_id"],
+            filename=row["filename"],
+            file_type=row.get("file_type", "application/pdf"),
+            file_bytes=None,
+            report_category=row.get("report_category", "other"),
+        )
+        rec.status = row.get("status", "completed")
+        rec.extracted_rows = row.get("extracted_rows") or []
+        rec.results = row.get("results") or []
+        rec.explanations = row.get("explanations") or {}
+        rec.created_at = row.get("created_at") or datetime.now(UTC).isoformat()
+        rec.confirmed_at = row.get("confirmed_at")
+        rec.deleted_at = row.get("deleted_at")
+        return rec
 
     def get_report(self, report_id: str, user_id: str | None = None, is_admin: bool = False) -> ReportRecord | None:
         rec = self._reports.get(report_id)
@@ -302,22 +336,7 @@ class ReportStorage:
                 sb = get_supabase()
                 res = sb.table("reports").select("*").eq("id", report_id).execute()
                 if res.data and len(res.data) > 0:
-                    row = res.data[0]
-                    rec = ReportRecord(
-                        report_id=row["id"],
-                        user_id=row["user_id"],
-                        filename=row["filename"],
-                        file_type=row.get("file_type", "application/pdf"),
-                        file_bytes=None,
-                        report_category=row.get("report_category", "other"),
-                    )
-                    rec.status = row.get("status", "completed")
-                    rec.extracted_rows = row.get("extracted_rows") or []
-                    rec.results = row.get("results") or []
-                    rec.explanations = row.get("explanations") or {}
-                    rec.created_at = row.get("created_at") or datetime.now(UTC).isoformat()
-                    rec.confirmed_at = row.get("confirmed_at")
-                    rec.deleted_at = row.get("deleted_at")
+                    rec = self._hydrate_row(res.data[0])
                     self._reports[rec.report_id] = rec
             except Exception:
                 pass
@@ -332,28 +351,21 @@ class ReportStorage:
         return rec
 
     def list_reports(self, user_id: str) -> list[ReportRecord]:
-        # Sync any newly seeded reports from Supabase
-        try:
-            from app.database import get_supabase
-            sb = get_supabase()
-            res = sb.table("reports").select("*").eq("user_id", user_id).neq("status", "deleted").execute()
-            for row in (res.data or []):
-                if row["id"] not in self._reports:
-                    r = ReportRecord(
-                        report_id=row["id"],
-                        user_id=row["user_id"],
-                        filename=row["filename"],
-                        file_type=row.get("file_type", "application/pdf"),
-                    )
-                    r.status = row.get("status", "completed")
-                    r.report_category = row.get("report_category", "other")
-                    r.extracted_rows = row.get("extracted_rows") or []
-                    r.results = row.get("results") or []
-                    r.explanations = row.get("explanations") or {}
-                    r.created_at = row.get("created_at") or datetime.now(UTC).isoformat()
-                    self._reports[r.report_id] = r
-        except Exception:
-            pass
+        # Coalesce concurrent reads using a short TTL sync cache to avoid DB stampedes
+        now = time.monotonic()
+        if (now - self._user_sync_at.get(user_id, 0.0)) >= self._sync_ttl_seconds:
+            with self._sync_lock:
+                if (time.monotonic() - self._user_sync_at.get(user_id, 0.0)) >= self._sync_ttl_seconds:
+                    try:
+                        from app.database import get_supabase
+                        sb = get_supabase()
+                        res = sb.table("reports").select("*").eq("user_id", user_id).neq("status", "deleted").execute()
+                        for row in (res.data or []):
+                            if row["id"] not in self._reports:
+                                self._reports[row["id"]] = self._hydrate_row(row)
+                    except Exception:
+                        pass
+                    self._user_sync_at[user_id] = time.monotonic()
 
         return [
             r for r in self._reports.values()
@@ -361,28 +373,20 @@ class ReportStorage:
         ]
 
     def list_all_reports(self, include_deleted: bool = True) -> list[ReportRecord]:
-        try:
-            from app.database import get_supabase
-            sb = get_supabase()
-            res = sb.table("reports").select("*").execute()
-            for row in (res.data or []):
-                if row["id"] not in self._reports:
-                    r = ReportRecord(
-                        report_id=row["id"],
-                        user_id=row["user_id"],
-                        filename=row["filename"],
-                        file_type=row.get("file_type", "application/pdf"),
-                    )
-                    r.status = row.get("status", "completed")
-                    r.report_category = row.get("report_category", "other")
-                    r.extracted_rows = row.get("extracted_rows") or []
-                    r.results = row.get("results") or []
-                    r.explanations = row.get("explanations") or {}
-                    r.created_at = row.get("created_at") or datetime.now(UTC).isoformat()
-                    r.deleted_at = row.get("deleted_at")
-                    self._reports[r.report_id] = r
-        except Exception:
-            pass
+        now = time.monotonic()
+        if (now - self._all_sync_at) >= self._sync_ttl_seconds:
+            with self._sync_lock:
+                if (time.monotonic() - self._all_sync_at) >= self._sync_ttl_seconds:
+                    try:
+                        from app.database import get_supabase
+                        sb = get_supabase()
+                        res = sb.table("reports").select("*").execute()
+                        for row in (res.data or []):
+                            if row["id"] not in self._reports:
+                                self._reports[row["id"]] = self._hydrate_row(row)
+                    except Exception:
+                        pass
+                    self._all_sync_at = time.monotonic()
 
         if include_deleted:
             return list(self._reports.values())
@@ -395,6 +399,7 @@ class ReportStorage:
         rec.status = "deleted"
         rec.deleted_at = datetime.now(UTC).isoformat()
         rec.delete_source_file()
+        self.invalidate_sync_cache(rec.user_id)
 
     def delete_report(self, report_id: str, user_id: str, is_admin: bool = False, sync_db: bool = True) -> ReportRecord | None:
         rec = self.get_report(report_id, user_id=user_id, is_admin=is_admin)

@@ -25,6 +25,9 @@ except ImportError:
 
             return decorator
 
+        def exempt(self, func):
+            return func
+
     def _rate_limit_exceeded_handler(request: Request, exc: Exception) -> JSONResponse:
         return JSONResponse(status_code=429, content={"detail": "Rate limit exceeded"})
 
@@ -46,4 +49,4 @@ def get_client_ip(request: Request) -> str:
     return get_remote_address(request)
 
 
-limiter = Limiter(key_func=get_client_ip, default_limits=["200/minute"])
+limiter = Limiter(key_func=get_client_ip, default_limits=["600/minute"])
