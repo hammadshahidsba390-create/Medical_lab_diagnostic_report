@@ -1,52 +1,87 @@
-# LabReport AI (PTUT-PRJ-058)
+# MedReport Interpreter — Medical Diagnostic Report Plain-English Decoder
+**Project ID:** PTUT-PRJ-058
 
-Educational web app that helps patients understand blood, lipid and urine lab reports and
-prepare questions for their doctor. It does **not** diagnose or give treatment advice.
+A modern full-stack web application that allows patients and caregivers to upload laboratory diagnostic reports (PDF / images), automatically extract test biomarkers, evaluate values deterministically against printed reference ranges, provide AI-powered plain-English explanations, and generate printable consultation checklists for their doctor.
 
-**Core design rule:** code decides low / normal / high; the AI only explains values already flagged.
+> **Clinical Disclaimer:** This application is strictly educational and never provides medical diagnoses or prescriptive treatment recommendations.
 
-## Technology
-| Part | Language and tools |
-|---|---|
-| Web client | TypeScript, Next.js 14 (React), plain CSS |
-| API server | Python 3.12, FastAPI, Pydantic, SQLAlchemy, Alembic |
-| Database | PostgreSQL on Supabase (SQLite for automated tests) |
-| Security | bcrypt password hashes, signed JWT sessions |
-| AI (later weeks) | Gemini API, PyMuPDF |
-| Quality | pytest, ruff, GitHub Actions |
+---
 
-## Status
-| Component | State |
-|---|---|
-| Rule engine, name normalizer, `/api/v1/analyze`, synthetic report generator | Done, tested |
-| Users table + migration, register, login, logout, current user, admin guard | Done, tested (Week 5) |
-| Core business logic, reports migration, `/api/v1/reports`, end-to-end vertical slice | Done, tested (Week 6) |
-| Web client: landing, register, login, lab analyzer & reports history | Done, builds and lints (Week 6) |
-| PDF/image OCR extraction, AI explanations, checklist, admin workstation, deployment | Planned (Weeks 7 to 11) |
+## Architecture & Technology Stack
 
-## Run the API (Windows PowerShell or Command Prompt)
+| Layer | Technology | Key Functionality |
+|---|---|---|
+| **Frontend** | Next.js 15/16 (App Router, TypeScript) | Responsive UI, interactive report review, history, admin dashboard |
+| **Backend** | FastAPI (Python 3.11+, Pydantic v2) | REST API, deterministic rule engine, JWT authentication, file ingestion |
+| **Database** | Supabase (PostgreSQL + RLS) | User accounts, report records, doctor checklists, audit logs |
+| **AI Provider** | Google Gemini API (`gemini-1.5-flash`) | Contextual educational explanations with lexical safety filtering |
+| **Email Service** | Resend API / SMTP | Live 6-digit OTP delivery |
+
+---
+
+## Project Structure
+
 ```
+labreport-ai/
+├── .github/workflows/    GitHub Actions CI/CD pipeline
+├── backend/              FastAPI Python backend
+│   ├── app/              Core application logic (routers, rule engine, explainer, auth)
+│   ├── tests/            Pytest automated test suite
+│   └── tools/            Synthetic lab report generator with ground truth
+├── frontend/             Next.js TypeScript web application
+│   └── src/app/          App router pages (Landing, Login, Signup, Upload, History, Admin)
+├── supabase/migrations/  Database initialization schema
+└── data/synthetic/       Synthetic test reports for testing
+```
+
+---
+
+## Quickstart
+
+### 1. Backend Setup
+```bash
 cd backend
 python -m venv venv
-venv\Scripts\activate
-pip install -r requirements-dev.txt
-copy ..\.env.example .env        (then open backend\.env and fill in the real values)
-alembic upgrade head              (creates the users table)
-uvicorn app.main:app --reload     (API docs: http://127.0.0.1:8000/docs, database check: /health/db)
-python -m pytest --cov=app        (tests)
-ruff check .                      (lint)
-```
+# On Windows:
+.\venv\Scripts\activate
+# On Linux/macOS:
+source venv/bin/activate
 
-## Run the web client
+python -m pip install -r requirements.txt -r requirements-dev.txt
+# PowerShell alternative that always uses this project's virtual environment:
+.\venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8001
 ```
+Interactive API Documentation is available at: [http://127.0.0.1:8001/docs](http://127.0.0.1:8001/docs)
+
+### 2. Frontend Setup
+```bash
 cd frontend
-copy .env.local.example .env.local
 npm install
-npm run dev                       (http://localhost:3000)
+npm run dev
+```
+Open [http://localhost:3000](http://localhost:3000) in your browser.
+
+### 3. Automated Tests
+```bash
+cd backend
+python -m pytest -v
 ```
 
-## Data policy
-No real patient data is used or committed. Test data is synthetic (`data/synthetic`).
-Never commit `.env` or API keys.
+---
 
-Design documents: `docs/ARCHITECTURE.md` (decisions), `docs/AUTH.md` (authentication), `docs/diagrams/`.
+## Safety & Clinical Governance Rules
+
+1. **Deterministic Rule Engine:** Clinical status (`low`, `normal`, `high`) is calculated strictly by deterministic mathematical range parsers against the report's printed bounds. The LLM is never permitted to set or mutate a flag.
+2. **Lexical Safety Filter:** Every generated explanation is passed through a strict lexical filter that checks for prohibited diagnostic or prescriptive words (`you have`, `diagnose`, `prescription`, `cure`, `treatment`). Any violation triggers an immediate fallback to a safe neutral educational template.
+3. **Mandatory Disclaimer:** Displayed on every screen, export, and API payload.
+4. **Data Privacy:** Uploaded report images are purged immediately upon row confirmation.
+
+---
+
+## Demo Credentials
+
+- **Standard User:** `demo@labreport.ai` / `User123!`
+- **Administrator:** `admin@labreport.ai` / `Admin123!`
+- Local development signup and sign-in use email and password without OTP.
+- Production deployments, including Render (`RENDER=true`), require a fresh email code for new account signup. Other hosts can enable this with `ENVIRONMENT=production`. Returning users sign in with email and password only.
+- Forgot Password uses an email code to reset the password. Configure a working Resend or SMTP provider for production email delivery.

@@ -1,0 +1,16 @@
+[
+  {
+    "name": "Cardiac Troponin I",
+    "category": "Cardiac",
+    "unit": "ng/mL",
+    "description": "High-sensitivity marker for myocardial infarction and cardiac injury",
+    "source_url": "https://medlineplus.gov/lab-tests/troponin-test/",
+    "aliases": [
+      "cTnI",
+      "Troponin I",
+      "Trop-I",
+      "Cardiac Troponin"
+    ],
+    "id": "bio-cardiac-troponin-i"
+  }
+]

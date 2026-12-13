@@ -1,0 +1,16 @@
+{
+  "name": "medreport-interpreter",
+  "version": "1.0.0",
+  "private": true,
+  "description": "MedReport Interpreter - Clinical Diagnostic & Laboratory Report Analysis Platform",
+  "scripts": {
+    "dev": "npm --prefix frontend run dev",
+    "dev:frontend": "npm --prefix frontend run dev",
+    "dev:backend": "cd backend && .\\venv\\Scripts\\python.exe -m uvicorn app.main:app --port 8001 --reload",
+    "build": "npm --prefix frontend run build",
+    "start": "npm --prefix frontend run start",
+    "lint": "npm --prefix frontend run lint",
+    "test:backend": "cd backend && .\\venv\\Scripts\\python.exe -m pytest --cov=app --cov-fail-under=70 -v",
+    "load-test": "cd backend && .\\venv\\Scripts\\python.exe tools/load_test.py"
+  }
+}

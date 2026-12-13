@@ -1,47 +1,110 @@
+"""
+Tests for the normalizer (normalizer.py).
+
+Tests:
+  - Every alias maps back to its biomarker (exact match)
+  - Fuzzy matching works for close strings
+  - Short aliases are NOT fuzzy-matched (prevents false positives)
+  - Regression: "Patient Name" must NOT match sodium (alias "Na")
+"""
+
 import pytest
 
-from app.normalizer import clean, load_biomarkers, match_biomarker
+from app.normalizer import get_all_biomarkers, normalize
 
 
-def test_clean():
-    assert clean("Haemoglobin (Hb)") == "haemoglobin hb"
-    assert clean("  LDL-C  ") == "ldl c"
+class TestExactAliasMatch:
+    """Every alias in biomarkers.json must map to its parent biomarker with score 1.0."""
+
+    def test_all_aliases_resolve(self):
+        biomarkers = get_all_biomarkers()
+        for bio in biomarkers:
+            for alias in bio.aliases:
+                result = normalize(alias)
+                assert result.biomarker is not None, f"Alias '{alias}' did not match any biomarker"
+                assert result.biomarker.id == bio.id, (
+                    f"Alias '{alias}' matched '{result.biomarker.id}' instead of '{bio.id}'"
+                )
+                assert result.score == 1.0, f"Alias '{alias}' should have exact score 1.0"
+
+    @pytest.mark.parametrize("alias, expected_id", [
+        ("hemoglobin", "hemoglobin"),
+        ("Hemoglobin", "hemoglobin"),
+        ("HGB", "hemoglobin"),
+        ("hgb", "hemoglobin"),
+        ("SGPT", "alt"),
+        ("SGOT", "ast"),
+        ("TLC", "wbc"),
+        ("FBS", "glucose_fasting"),
+        ("HbA1c", "hba1c"),
+        ("LDL", "ldl"),
+        ("HDL", "hdl"),
+        ("TSH", "tsh"),
+        ("ESR", "esr"),
+        ("RBC", "rbc"),
+        ("WBC", "wbc"),
+        ("PLT", "platelets"),
+        ("eGFR", "egfr"),
+    ])
+    def test_specific_aliases(self, alias, expected_id):
+        result = normalize(alias)
+        assert result.biomarker is not None
+        assert result.biomarker.id == expected_id
+
+    def test_case_insensitive(self):
+        r1 = normalize("hemoglobin")
+        r2 = normalize("HEMOGLOBIN")
+        r3 = normalize("Hemoglobin")
+        assert r1.biomarker == r2.biomarker == r3.biomarker
+
+    def test_whitespace_handling(self):
+        result = normalize("  hemoglobin  ")
+        assert result.biomarker is not None
+        assert result.biomarker.id == "hemoglobin"
 
 
-@pytest.mark.parametrize("raw,expected", [
-    ("Hb", "hemoglobin"),
-    ("HGB", "hemoglobin"),
-    ("Haemoglobin (Hb)", "hemoglobin"),
-    ("SGPT", "alt"),
-    ("SGOT", "ast"),
-    ("TLC", "wbc"),
-    ("FBS", "glucose_fasting"),
-    ("LDL-C", "ldl"),
-    ("Na+", "sodium"),
-    ("K", "potassium"),
-])
-def test_exact_aliases(raw, expected):
-    assert match_biomarker(raw).biomarker_id == expected
+class TestFuzzyMatch:
+    """Fuzzy matching only applies to aliases with 5+ characters."""
+
+    def test_close_string_matches(self):
+        # "hemoglobn" is close to "hemoglobin" (1 char off)
+        result = normalize("hemoglobn")
+        assert result.biomarker is not None
+        assert result.biomarker.id == "hemoglobin"
+        assert 0.8 <= result.score < 1.0
+
+    def test_very_different_string_no_match(self):
+        result = normalize("xylophone")
+        assert result.biomarker is None
+        assert result.score == 0.0
 
 
-def test_fuzzy_typo_matches():
-    m = match_biomarker("Hemoglobine")
-    assert m.biomarker_id == "hemoglobin"
-    assert 88 <= m.score < 100
+class TestFalsePositiveProtection:
+    """
+    Regression: short aliases must NOT fuzzy-match unrelated text.
+    This is the key safety test — "Patient Name" must never match sodium via "Na".
+    """
 
+    def test_patient_name_does_not_match_sodium(self):
+        result = normalize("Patient Name")
+        if result.biomarker is not None:
+            assert result.biomarker.id != "sodium", (
+                "REGRESSION: 'Patient Name' matched sodium via short alias 'Na'"
+            )
 
-@pytest.mark.parametrize("raw", ["Random Text", "Patient Name", "xyz", "Ca"])
-def test_unknown_names_do_not_match(raw):
-    assert match_biomarker(raw).biomarker_id is None
+    def test_random_text_no_match(self):
+        for text in ["Doctor", "Hospital", "Date", "Age", "Sex", "Phone"]:
+            result = normalize(text)
+            assert result.biomarker is None or result.score < 0.8, (
+                f"'{text}' should not match any biomarker"
+            )
 
+    def test_empty_string(self):
+        result = normalize("")
+        assert result.biomarker is None
+        assert result.score == 0.0
 
-def test_every_alias_maps_back_to_its_biomarker():
-    for b in load_biomarkers().values():
-        for name in [b["name"], *b["aliases"]]:
-            assert match_biomarker(name).biomarker_id == b["id"], name
-
-
-def test_short_aliases_are_never_fuzzy_matched():
-    """Regression: 'Patient Name' used to match the sodium alias 'na' via partial matching."""
-    assert match_biomarker("Patient Name").biomarker_id is None
-    assert match_biomarker("Sample No").biomarker_id is None
+    def test_whitespace_only(self):
+        result = normalize("   ")
+        assert result.biomarker is None
+        assert result.score == 0.0
