@@ -87,7 +87,7 @@ export default function AdminPage() {
   const [formSourceUrl, setFormSourceUrl] = useState("");
 
   const loadAdminTelemetry = useCallback(async (showToast = false) => {
-    if (!token) return;
+    if (!token || !isAdmin) return;
     setIsLoading(true);
     setError(null);
 
@@ -117,7 +117,7 @@ export default function AdminPage() {
     } finally {
       setIsLoading(false);
     }
-  }, [token, toast]);
+  }, [token, isAdmin, toast]);
 
   const openCreateModal = () => {
     setEditingBiomarker(null);
@@ -256,7 +256,7 @@ export default function AdminPage() {
   }, [isAddModalOpen, isSubmitting, biomarkerToDelete, isDeletingBiomarker]);
 
   useEffect(() => {
-    if (authLoading || !token) return;
+    if (authLoading || !token || !isAdmin) return;
     let cancelled = false;
     const fetchInitialTelemetry = async () => {
       await Promise.resolve();
@@ -268,7 +268,7 @@ export default function AdminPage() {
     return () => {
       cancelled = true;
     };
-  }, [authLoading, token, loadAdminTelemetry]);
+  }, [authLoading, token, isAdmin, loadAdminTelemetry]);
 
   // ── Derived real stats from reports ──────────────────────────────
   const derivedStats = useMemo(() => {

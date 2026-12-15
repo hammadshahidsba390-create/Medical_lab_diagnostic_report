@@ -3,6 +3,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { ArrowUpRight, ShieldCheck } from "lucide-react";
 import { Brand } from "@/components/Brand";
+import { PartnerLogos } from "@/components/PartnerLogos";
 
 const authPhoto =
   "https://images.pexels.com/photos/8442574/pexels-photo-8442574.jpeg?auto=compress&cs=tinysrgb&w=1600";
@@ -40,9 +41,12 @@ export function AuthFrame({ children }: { children: ReactNode }) {
               See how it works <ArrowUpRight aria-hidden="true" className="h-4 w-4" />
             </Link>
           </div>
-          <p className="text-xs leading-5 text-white/65">
-            Educational information only. This is not a diagnosis. Please discuss your results with your doctor.
-          </p>
+          <div className="space-y-4">
+            <PartnerLogos variant="footer" />
+            <p className="text-xs leading-5 text-white/65">
+              Educational information only. This is not a diagnosis. Please discuss your results with your doctor.
+            </p>
+          </div>
         </div>
       </aside>
 
@@ -72,6 +76,9 @@ export function AuthFrame({ children }: { children: ReactNode }) {
         <p className="mx-auto mt-8 max-w-md text-center text-xs leading-5 text-slate-500 lg:hidden">
           Educational information only. This is not a diagnosis. Please discuss your results with your doctor.
         </p>
+        <div className="mx-auto mt-4 flex justify-center lg:hidden">
+          <PartnerLogos variant="compact" />
+        </div>
       </main>
     </div>
   );

@@ -22,6 +22,7 @@ import {
   HeartPulse,
 } from "lucide-react";
 import { Brand } from "@/components/Brand";
+import { PartnerLogos } from "@/components/PartnerLogos";
 import { useAuth } from "@/providers/AuthProvider";
 import { getReportCategories } from "@/lib/api";
 import { cn } from "@/lib/utils";
@@ -271,10 +272,7 @@ export function Sidebar({
         </nav>
 
         <div className={cn("shrink-0 border-t border-slate-200 p-4", collapsed && "md:hidden")}>
-          <div className="rounded-2xl bg-primary-50 p-4">
-            <p className="text-sm font-semibold text-primary-900">Review at your pace</p>
-            <p className="mt-1 text-xs leading-5 text-primary-800/80">You can check extracted values before you confirm them.</p>
-          </div>
+          <PartnerLogos variant="sidebar" />
         </div>
 
         <button

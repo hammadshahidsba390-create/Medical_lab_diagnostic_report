@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { Menu, LogOut, ShieldCheck, UserRound } from "lucide-react";
+import { PartnerLogos } from "@/components/PartnerLogos";
 import { useAuth } from "@/providers/AuthProvider";
 import { Button } from "@/components/ui/button";
 import {
@@ -44,6 +45,7 @@ export function Topbar({ onMenuClick, menuOpen }: TopbarProps) {
       </div>
 
       <div className="flex items-center gap-2 sm:gap-3">
+        <PartnerLogos variant="compact" className="hidden lg:inline-flex" />
         <span className="hidden rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 sm:inline-flex">
           {isAdmin ? "Administrator" : "Patient portal"}
         </span>

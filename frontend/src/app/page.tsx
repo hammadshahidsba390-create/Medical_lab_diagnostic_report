@@ -24,6 +24,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { Brand } from "@/components/Brand";
+import { PartnerLogos } from "@/components/PartnerLogos";
 import { Button } from "@/components/ui/button";
 import { RangeBar } from "@/components/ui/RangeBar";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
@@ -98,6 +99,7 @@ export default function LandingPage() {
                 <li className="flex items-center gap-2.5"><LockKeyhole aria-hidden="true" className="h-[18px] w-[18px] shrink-0 text-primary-700" />Original file removed after confirmation</li>
                 <li className="flex items-center gap-2.5"><BookOpen aria-hidden="true" className="h-[18px] w-[18px] shrink-0 text-primary-700" />Educational information only</li>
               </ul>
+              <PartnerLogos variant="hero" />
             </motion.div>
 
             <motion.div
@@ -188,7 +190,13 @@ export default function LandingPage() {
 
       <footer className="bg-navy-950 py-10 text-white">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-          <div className="flex flex-col gap-8 border-b border-white/10 pb-8 md:flex-row md:items-center md:justify-between"><Brand tone="light" /><nav aria-label="Footer navigation" className="flex flex-wrap gap-x-6 gap-y-3 text-sm text-white/75"><Link href="/login" className="hover:text-white">Log in</Link><Link href="/signup" className="hover:text-white">Create account</Link><a href="#how-it-works" className="hover:text-white">How it works</a><a href="#faq" className="hover:text-white">FAQ</a></nav></div>
+          <div className="flex flex-col gap-8 border-b border-white/10 pb-8 md:flex-row md:items-center md:justify-between">
+            <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:gap-6">
+              <Brand tone="light" />
+              <PartnerLogos variant="footer" />
+            </div>
+            <nav aria-label="Footer navigation" className="flex flex-wrap gap-x-6 gap-y-3 text-sm text-white/75"><Link href="/login" className="hover:text-white">Log in</Link><Link href="/signup" className="hover:text-white">Create account</Link><a href="#how-it-works" className="hover:text-white">How it works</a><a href="#faq" className="hover:text-white">FAQ</a></nav>
+          </div>
           <div className="flex flex-col gap-4 pt-6 text-xs leading-5 text-white/65 sm:flex-row sm:items-end sm:justify-between"><p className="max-w-2xl">Educational information only. This is not a diagnosis. Please discuss your results with your doctor.</p><p className="max-w-2xl shrink-0">Photos: <a className="underline underline-offset-2 hover:text-white" href="https://www.pexels.com/photo/female-medical-practitioner-looking-at-test-tubes-samples-8442499/" target="_blank" rel="noreferrer">Pavel Danilyuk (hero)</a>, <a className="underline underline-offset-2 hover:text-white" href="https://www.pexels.com/photo/scientist-using-a-computer-and-test-tubes-in-a-laboratory-8442514/" target="_blank" rel="noreferrer">Pavel Danilyuk (review)</a>, <a className="underline underline-offset-2 hover:text-white" href="https://www.pexels.com/photo/medical-technologist-looking-at-a-computer-monitor-9574503/" target="_blank" rel="noreferrer">Tima Miroshnichenko</a> / Pexels, and <a className="underline underline-offset-2 hover:text-white" href="https://unsplash.com/photos/scientist-in-lab-coat-examines-sample-in-laboratory-tRCkU4kmkAg" target="_blank" rel="noreferrer">U.S. Navy / Unsplash (dashboard).</a></p></div>
         </div>
       </footer>
