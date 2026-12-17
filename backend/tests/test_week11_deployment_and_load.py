@@ -35,12 +35,25 @@ class TestCloudDeploymentReadiness:
         assert (repo_root / "DEPLOYMENT.md").is_file()
         assert (repo_root / "backend" / "Dockerfile").is_file()
         assert (repo_root / "backend" / ".dockerignore").is_file()
+        assert (repo_root / "backend" / "vercel.json").is_file()
+        assert (repo_root / "backend" / ".vercelignore").is_file()
+        assert (repo_root / "backend" / "api" / "index.py").is_file()
         assert (repo_root / "frontend" / "vercel.json").is_file()
+
+        from api.index import app as vercel_app
+        assert vercel_app is app
 
         reqs = (repo_root / "backend" / "requirements.txt").read_text(encoding="utf-8")
         assert "pymupdf" in reqs
         assert "PyJWT" in reqs
         assert "slowapi" in reqs
+
+    def test_serverless_runtime_paths(self, monkeypatch):
+        from app.storage import is_serverless_runtime
+
+        monkeypatch.setenv("VERCEL", "1")
+        assert is_serverless_runtime() is True
+        monkeypatch.delenv("VERCEL", raising=False)
 
 
 class TestLoadBenchmarkMetrics:

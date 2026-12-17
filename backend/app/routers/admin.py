@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
@@ -25,8 +26,12 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/admin")
 
-# Feedback local file persistence + in-memory store
-_FEEDBACK_FILE = Path(__file__).parent.parent / "data" / "feedback.json"
+# Feedback local file persistence + in-memory store (use /tmp when running on Vercel read-only FS)
+_FEEDBACK_FILE = (
+    Path("/tmp/labreport-data/feedback.json")
+    if os.getenv("VERCEL")
+    else Path(__file__).parent.parent / "data" / "feedback.json"
+)
 
 
 def _load_local_feedback() -> list[dict[str, Any]]:

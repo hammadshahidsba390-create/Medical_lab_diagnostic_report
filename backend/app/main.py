@@ -7,6 +7,7 @@ Initializes Supabase database connection on startup.
 """
 
 import logging
+import os
 from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, Request
@@ -68,6 +69,8 @@ app = FastAPI(
 @app.middleware("http")
 async def add_security_headers(request: Request, call_next):
     """Inject industry standard enterprise security and privacy headers."""
+    if os.getenv("VERCEL") and settings.environment != "test":
+        await auth.ensure_database_ready()
     response = await call_next(request)
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"
@@ -83,8 +86,8 @@ async def add_security_headers(request: Request, call_next):
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)  # type: ignore
 
-# Parse CORS origins (support comma-delimited list for staging/production domains)
-configured_origins = [o.strip() for o in settings.allowed_origin.split(",") if o.strip()]
+# Parse CORS origins (support comma-delimited list for staging/production domains, stripping trailing slashes)
+configured_origins = [o.strip().rstrip("/") for o in settings.allowed_origin.split(",") if o.strip()]
 default_origins = ["http://localhost:3000", "http://127.0.0.1:3000", "http://localhost:8000"]
 all_origins = list(set(configured_origins + default_origins))
 

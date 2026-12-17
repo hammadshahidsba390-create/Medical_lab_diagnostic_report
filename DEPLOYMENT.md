@@ -1,6 +1,6 @@
 # Cloud Deployment & Load Testing Guide (LabReport AI — PTUT-PRJ-058)
 
-This guide covers deploying the FastAPI backend (Render / Docker), Next.js frontend (Vercel), Supabase database migrations, and running concurrent load benchmarks.
+This guide covers deploying **both** the Next.js frontend and FastAPI backend completely free (`$0`, no credit card) on **Vercel**, alongside optional Render / Docker targets and load testing.
 
 ---
 
@@ -13,61 +13,58 @@ Run all SQL migrations in your Supabase SQL Editor in exact order:
 
 ---
 
-## 2. Backend Cloud Deployment (Render or Docker)
+## 2. Deploy Both Backend & Frontend Free on Vercel ($0, No Credit Card)
 
-### Option A: Render Blueprint (`render.yaml`)
-1. Push branch `ui-redesign` (or merge to `main`) to GitHub.
-2. In Render Dashboard -> **New +** -> **Blueprint**, select your GitHub repository.
-3. Render automatically reads `render.yaml` (`rootDir: backend`, `healthCheckPath: /health`).
-4. Set all secret environment variables shown in `backend/.env.example`:
+Create **two Vercel projects** from the same GitHub repository (`main` branch):
+
+### Project 1 — Backend API (`Root Directory: backend`)
+1. Open Vercel Dashboard -> **Add New... -> Project** -> import `Medical_lab_diagnostic_report`.
+2. Set **Root Directory** to `backend` (Vercel automatically uses `backend/vercel.json` and `backend/api/index.py`).
+3. Add Environment Variables (from `backend/.env`):
    - `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_JWT_SECRET`
    - `GEMINI_API_KEY`, `GROQ_API_KEY`, `OPEN_ROUTER_API_KEY`
-   - `RESEND_API_KEY` (required when `ENVIRONMENT=production` / `RENDER=true`)
+   - `RESEND_API_KEY` (required when running in Vercel Production)
    - `CLERK_SECRET_KEY`, `CLERK_PUBLISHABLE_KEY`
    - `ADMIN_EMAIL`, `ADMIN_PASSWORD`
-   - `ALLOWED_ORIGIN` = your deployed Vercel URL (e.g. `https://labreport-ai.vercel.app`)
+   - `ENVIRONMENT` = `production`
+   - `MAX_UPLOAD_MB` = `10`
+   - `ALLOWED_ORIGIN` = `http://localhost:3000` (updated right after Project 2 deploys)
+4. Click **Deploy** and test `https://<your-backend>.vercel.app/health`.
 
-### Option B: Docker Container (`backend/Dockerfile`)
-```bash
-cd backend
-docker build -t labreport-backend .
-docker run -d -p 8001:8001 --env-file .env labreport-backend
-```
-Verify startup:
-```bash
-curl http://127.0.0.1:8001/health
-```
-
----
-
-## 3. Frontend Cloud Deployment (Vercel)
-
-1. In Vercel Dashboard -> **Add New Project**, import your GitHub repository.
-2. Set **Root Directory** to `frontend` (Vercel reads `frontend/vercel.json`).
-3. Configure Environment Variables (see `frontend/.env.local.example`):
-   - `NEXT_PUBLIC_API_URL` = your live Render backend URL (e.g. `https://labreport-ai-backend.onrender.com`)
+### Project 2 — Frontend Web App (`Root Directory: frontend`)
+1. In Vercel Dashboard -> **Add New... -> Project** -> import `Medical_lab_diagnostic_report` again.
+2. Set **Root Directory** to `frontend` (`frontend/vercel.json`).
+3. Add Environment Variables:
+   - `NEXT_PUBLIC_API_URL` = `https://<your-backend>.vercel.app` (exact Backend Vercel URL, no trailing `/`)
    - `NEXT_PUBLIC_SUPABASE_URL`
    - `NEXT_PUBLIC_SUPABASE_ANON_KEY`
    - `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`
-4. Deploy, then add the live Vercel domain to `ALLOWED_ORIGIN` on Render and to your Clerk Authorized Domains.
+4. Click **Deploy** and copy your live frontend URL (`https://<your-frontend>.vercel.app`).
+
+### Connect CORS After Deploying Both
+- Return to Vercel Project 1 (**Backend** -> **Settings -> Environment Variables**), update `ALLOWED_ORIGIN` to:
+  `https://<your-frontend>.vercel.app,http://localhost:3000`
+- Trigger a quick **Redeploy** on Project 1 so updated CORS takes effect.
+
+---
+
+## 3. Alternative Backend Targets (Render / Docker)
+
+- **Render (`render.yaml`):** Connect repository root (`main` branch); uses `rootDir: backend`, `pip install -r requirements.txt`, `uvicorn app.main:app --host 0.0.0.0 --port $PORT`, `healthCheckPath: /health`. *(Free tier may request temporary card verification depending on region/account.)*
+- **Docker (`backend/Dockerfile`):**
+  ```bash
+  cd backend
+  docker build -t labreport-backend .
+  docker run -d -p 8001:8001 --env-file .env labreport-backend
+  ```
 
 ---
 
 ## 4. Production Load & Stress Testing (`backend/tools/load_test.py`)
 
-Start production servers cleanly (or point `--base-url` / `--frontend-url` at a deployed Render/Vercel host):
+Run concurrent benchmarks locally or directly against deployed Vercel URLs:
 
 ```bash
-# Terminal 1: Production FastAPI backend
 cd backend
-.\venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8001
-
-# Terminal 2: Production Next.js frontend
-cd frontend
-npm run build
-npm run start -- -p 3000
-
-# Terminal 3: Run concurrent load benchmark (25 concurrent workers, 250 requests/stage)
-cd backend
-.\venv\Scripts\python.exe tools/load_test.py --base-url http://127.0.0.1:8001 --frontend-url http://127.0.0.1:3000 --concurrency 25 --requests 250
+.\venv\Scripts\python.exe tools/load_test.py --base-url http://127.0.0.1:8001 --frontend-url http://127.0.0.1:3000 --concurrency 25 --requests 150
 ```

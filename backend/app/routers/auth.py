@@ -234,7 +234,11 @@ def _is_render_deployment() -> bool:
 
 
 def _is_production() -> bool:
-    return _is_render_deployment() or settings.environment.strip().lower() in ("production", "prod")
+    return (
+        _is_render_deployment()
+        or os.getenv("VERCEL_ENV", "").strip().lower() == "production"
+        or settings.environment.strip().lower() in ("production", "prod")
+    )
 
 
 # ── Endpoints ─────────────────────────────────────────────────────────────────

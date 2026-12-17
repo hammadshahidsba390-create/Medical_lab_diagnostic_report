@@ -6,7 +6,9 @@ Falls back to in-memory storage when Supabase is not available.
 
 from __future__ import annotations
 
+import asyncio
 import logging
+import sys
 from datetime import UTC, datetime, timedelta
 
 import bcrypt
@@ -24,6 +26,8 @@ security = HTTPBearer(auto_error=False)
 # In-memory fallback user store (used when Supabase is not available)
 _USER_STORE: dict[str, dict] = {}
 _USE_DATABASE = False
+_DB_INIT_DONE = False
+_DB_INIT_LOCK: asyncio.Lock | None = None
 
 
 # ── Password Hashing (bcrypt) ────────────────────────────────────────────────
@@ -147,14 +151,37 @@ def _seed_db_users():
 
 def set_database_mode(enabled: bool):
     """Called during startup to indicate whether Supabase is available."""
-    global _USE_DATABASE
+    global _USE_DATABASE, _DB_INIT_DONE
     _USE_DATABASE = enabled
+    _DB_INIT_DONE = True
+    auth_router = sys.modules.get("app.routers.auth")
+    if auth_router is not None:
+        auth_router._USE_DATABASE = enabled
     _init_fallback_users()
     if not enabled:
         logger.info("[AUTH] Running in fallback mode (in-memory user store)")
     else:
         logger.info("[AUTH] Running in database mode (Supabase PostgreSQL)")
         _seed_db_users()
+
+
+async def ensure_database_ready() -> None:
+    """Lazy one-time startup init for serverless runtimes if ASGI lifespan was skipped."""
+    global _DB_INIT_LOCK
+    if _DB_INIT_DONE:
+        return
+    if _DB_INIT_LOCK is None:
+        _DB_INIT_LOCK = asyncio.Lock()
+    async with _DB_INIT_LOCK:
+        if _DB_INIT_DONE:
+            return
+        try:
+            from app.database import init_database
+            db_ready = await init_database()
+            set_database_mode(db_ready)
+        except Exception as exc:
+            logger.warning(f"[DB] Lazy init failed: {exc} — using fallback mode")
+            set_database_mode(False)
 
 
 

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import threading
 import time
 import uuid
@@ -16,6 +17,11 @@ from pathlib import Path
 from typing import Any
 
 logger = logging.getLogger(__name__)
+
+
+def is_serverless_runtime() -> bool:
+    """Return True when executing in a serverless environment such as Vercel or AWS Lambda."""
+    return bool(os.getenv("VERCEL") or os.getenv("AWS_LAMBDA_FUNCTION_NAME"))
 
 
 class ReportRecord:
@@ -47,8 +53,11 @@ class ReportRecord:
         self.file_bytes = None
 
 
-_CUSTOM_BIOMARKERS_FILE = Path(__file__).parent / "data" / "custom_biomarkers.json"
-_DELETED_BIOMARKERS_FILE = Path(__file__).parent / "data" / "deleted_biomarkers.json"
+_RUNTIME_DATA_DIR = (
+    Path("/tmp/labreport-data") if os.getenv("VERCEL") else Path(__file__).parent / "data"
+)
+_CUSTOM_BIOMARKERS_FILE = _RUNTIME_DATA_DIR / "custom_biomarkers.json"
+_DELETED_BIOMARKERS_FILE = _RUNTIME_DATA_DIR / "deleted_biomarkers.json"
 
 
 class ReportStorage:
@@ -351,17 +360,19 @@ class ReportStorage:
         return rec
 
     def list_reports(self, user_id: str) -> list[ReportRecord]:
-        # Coalesce concurrent reads using a short TTL sync cache to avoid DB stampedes
+        # Coalesce concurrent reads using a short TTL sync cache to avoid DB stampedes;
+        # in stateless serverless deployments refresh on every read for cross-instance consistency.
+        serverless = is_serverless_runtime()
         now = time.monotonic()
-        if (now - self._user_sync_at.get(user_id, 0.0)) >= self._sync_ttl_seconds:
+        if serverless or (now - self._user_sync_at.get(user_id, 0.0)) >= self._sync_ttl_seconds:
             with self._sync_lock:
-                if (time.monotonic() - self._user_sync_at.get(user_id, 0.0)) >= self._sync_ttl_seconds:
+                if serverless or (time.monotonic() - self._user_sync_at.get(user_id, 0.0)) >= self._sync_ttl_seconds:
                     try:
                         from app.database import get_supabase
                         sb = get_supabase()
                         res = sb.table("reports").select("*").eq("user_id", user_id).neq("status", "deleted").execute()
                         for row in (res.data or []):
-                            if row["id"] not in self._reports:
+                            if serverless or row["id"] not in self._reports:
                                 self._reports[row["id"]] = self._hydrate_row(row)
                     except Exception:
                         pass
@@ -373,16 +384,17 @@ class ReportStorage:
         ]
 
     def list_all_reports(self, include_deleted: bool = True) -> list[ReportRecord]:
+        serverless = is_serverless_runtime()
         now = time.monotonic()
-        if (now - self._all_sync_at) >= self._sync_ttl_seconds:
+        if serverless or (now - self._all_sync_at) >= self._sync_ttl_seconds:
             with self._sync_lock:
-                if (time.monotonic() - self._all_sync_at) >= self._sync_ttl_seconds:
+                if serverless or (time.monotonic() - self._all_sync_at) >= self._sync_ttl_seconds:
                     try:
                         from app.database import get_supabase
                         sb = get_supabase()
                         res = sb.table("reports").select("*").execute()
                         for row in (res.data or []):
-                            if row["id"] not in self._reports:
+                            if serverless or row["id"] not in self._reports:
                                 self._reports[row["id"]] = self._hydrate_row(row)
                     except Exception:
                         pass

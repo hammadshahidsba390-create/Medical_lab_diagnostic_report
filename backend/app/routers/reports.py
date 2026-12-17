@@ -49,9 +49,17 @@ from app.schemas import (
     UserProfile,
     UserRole,
 )
-from app.storage import storage
+from app.storage import is_serverless_runtime, storage
 
 router = APIRouter(prefix="/reports")
+
+
+async def _persist_report(background_tasks: BackgroundTasks, record) -> None:
+    """Persist synchronously on serverless runtimes (where background tasks may freeze) or in background."""
+    if is_serverless_runtime():
+        await asyncio.to_thread(storage.sync_report_to_db, record)
+    else:
+        background_tasks.add_task(storage.sync_report_to_db, record)
 
 REPORT_CATEGORIES = {
     "blood", "cbc", "urine", "urinalysis", "metabolic", "lipid", "liver", "thyroid",
@@ -286,7 +294,7 @@ async def upload_report(
     )
 
     # Perform candidate extraction using verified MIME type
-    extracted = extract_report(file_bytes, filename, verified_mime)
+    extracted = await asyncio.to_thread(extract_report, file_bytes, filename, verified_mime)
     record.extracted_rows = extracted
     record.status = "extracted" if extracted else "needs_review"
     if category in ("auto", "general") and extracted:
@@ -294,7 +302,7 @@ async def upload_report(
         if detected != "other":
             record.report_category = detected
     storage.update_report(record, sync_db=False)
-    background_tasks.add_task(storage.sync_report_to_db, record)
+    await _persist_report(background_tasks, record)
 
     # Format into ReportRow schema
     report_rows = [
@@ -387,7 +395,7 @@ async def batch_delete_reports(
         sync_db=False,
     )
     for rec in deleted_records:
-        background_tasks.add_task(storage.sync_report_to_db, rec)
+        await _persist_report(background_tasks, rec)
 
     return BatchDeleteResponse(
         deleted_ids=deleted_ids,
@@ -518,7 +526,7 @@ async def confirm_rows(
     # Delete uploaded source file now that confirmation is complete
     record.delete_source_file()
     storage.update_report(record, sync_db=False)
-    background_tasks.add_task(storage.sync_report_to_db, record)
+    await _persist_report(background_tasks, record)
 
     return await get_report(report_id=report_id, user=user)
 
@@ -545,7 +553,7 @@ async def generate_report_explanations(
     await generate_explanations_batch(record.results)
 
     storage.update_report(record, sync_db=False)
-    background_tasks.add_task(storage.sync_report_to_db, record)
+    await _persist_report(background_tasks, record)
     return await get_report(report_id=report_id, user=user)
 
 
@@ -624,5 +632,5 @@ async def delete_report(
             status_code=status.HTTP_404_NOT_FOUND,
             detail={"code": "REPORT_NOT_FOUND", "message": "Report not found or access denied."},
         )
-    background_tasks.add_task(storage.sync_report_to_db, deleted_record)
+    await _persist_report(background_tasks, deleted_record)
     return {"message": "Report and associated records successfully deleted.", "report_id": report_id}
