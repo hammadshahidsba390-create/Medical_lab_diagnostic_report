@@ -14,6 +14,7 @@ from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from app.auth import ensure_database_ready
 from app.config import settings
 from app.rate_limit import RateLimitExceeded, _rate_limit_exceeded_handler, limiter
 from app.routers import admin, analyze, auth, reports, users
@@ -70,7 +71,7 @@ app = FastAPI(
 async def add_security_headers(request: Request, call_next):
     """Inject industry standard enterprise security and privacy headers."""
     if os.getenv("VERCEL") and settings.environment != "test":
-        await auth.ensure_database_ready()
+        await ensure_database_ready()
     response = await call_next(request)
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"

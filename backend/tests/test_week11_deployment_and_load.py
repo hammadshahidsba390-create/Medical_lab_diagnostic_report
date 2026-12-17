@@ -55,6 +55,62 @@ class TestCloudDeploymentReadiness:
         assert is_serverless_runtime() is True
         monkeypatch.delenv("VERCEL", raising=False)
 
+    def test_vercel_middleware_ensures_database_ready(self, monkeypatch):
+        """Regression test: Vercel middleware calls app.auth.ensure_database_ready, not app.routers.auth."""
+        import asyncio
+
+        from fastapi.testclient import TestClient
+
+        import app.auth as app_auth
+        import app.database as app_db
+        import app.main as app_main
+        from app.config import settings
+
+        calls = 0
+        original_ensure = app_auth.ensure_database_ready
+
+        async def tracked_ensure():
+            nonlocal calls
+            calls += 1
+            return await original_ensure()
+
+        monkeypatch.setenv("VERCEL", "1")
+        monkeypatch.setattr(settings, "environment", "production")
+        monkeypatch.setattr(app_auth, "_DB_INIT_DONE", True)
+        monkeypatch.setattr(app_main, "ensure_database_ready", tracked_ensure)
+
+        client = TestClient(app_main.app)
+        health_res = client.get("/health")
+        root_res = client.get("/")
+
+        assert health_res.status_code == 200
+        assert root_res.status_code == 200
+        assert calls == 2
+
+        # Also exercise lazy DB initialization path inside ensure_database_ready()
+        import app.routers.auth as auth_router
+
+        async def fake_init_database():
+            return False
+
+        db_modes: list[bool] = []
+        original_set_db_mode = app_auth.set_database_mode
+
+        def tracked_set_db_mode(enabled: bool):
+            db_modes.append(enabled)
+            original_set_db_mode(enabled)
+
+        monkeypatch.setattr(app_auth, "_DB_INIT_DONE", False)
+        monkeypatch.setattr(app_auth, "_DB_INIT_LOCK", None, raising=False)
+        monkeypatch.setattr(app_auth, "_USE_DATABASE", app_auth._USE_DATABASE)
+        monkeypatch.setattr(auth_router, "_USE_DATABASE", auth_router._USE_DATABASE)
+        monkeypatch.setattr(app_db, "init_database", fake_init_database)
+        monkeypatch.setattr(app_auth, "set_database_mode", tracked_set_db_mode)
+
+        asyncio.run(original_ensure())
+        assert app_auth._DB_INIT_DONE is True
+        assert db_modes == [False]
+
 
 class TestLoadBenchmarkMetrics:
     def test_summarize_stage_computes_percentiles_and_rps(self):
