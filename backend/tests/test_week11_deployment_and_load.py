@@ -37,11 +37,11 @@ class TestCloudDeploymentReadiness:
         assert (repo_root / "backend" / ".dockerignore").is_file()
         assert (repo_root / "backend" / "vercel.json").is_file()
         assert (repo_root / "backend" / ".vercelignore").is_file()
-        assert (repo_root / "backend" / "api" / "index.py").is_file()
         assert (repo_root / "frontend" / "vercel.json").is_file()
 
-        from api.index import app as vercel_app
-        assert vercel_app is app
+        vercel_cfg = (repo_root / "backend" / "vercel.json").read_text(encoding="utf-8")
+        assert '"app/main.py"' in vercel_cfg
+        assert '"rewrites"' not in vercel_cfg
 
         reqs = (repo_root / "backend" / "requirements.txt").read_text(encoding="utf-8")
         assert "pymupdf" in reqs

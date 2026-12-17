@@ -111,7 +111,20 @@ async def global_exception_handler(_request: Request, exc: Exception) -> JSONRes
     )
 
 
-# ── Health check (AWS / GCP / K8s / Cloudflare Ready) ─────────────────────────
+# ── Root & Health check (Vercel / Cloud / Load Balancer Ready) ────────────────
+@app.get("/", tags=["System"])
+@limiter.exempt
+async def root_status():
+    """Root status endpoint confirming the FastAPI service is live."""
+    return {
+        "status": "ok",
+        "service": "medreport-interpreter-api",
+        "version": "2.0.0",
+        "health": "/health",
+        "docs": "/docs",
+    }
+
+
 @app.get("/health", tags=["System"])
 @limiter.exempt
 async def health_check():

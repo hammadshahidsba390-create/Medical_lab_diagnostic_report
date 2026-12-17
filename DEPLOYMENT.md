@@ -19,7 +19,7 @@ Create **two Vercel projects** from the same GitHub repository (`main` branch):
 
 ### Project 1 — Backend API (`Root Directory: backend`)
 1. Open Vercel Dashboard -> **Add New... -> Project** -> import `Medical_lab_diagnostic_report`.
-2. Set **Root Directory** to `backend` (Vercel automatically uses `backend/vercel.json` and `backend/api/index.py`).
+2. Set **Root Directory** to `backend` (Vercel automatically uses `backend/vercel.json`, `backend/app/main.py`, and `backend/requirements.txt`).
 3. Add Environment Variables (from `backend/.env`):
    - `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_JWT_SECRET`
    - `GEMINI_API_KEY`, `GROQ_API_KEY`, `OPEN_ROUTER_API_KEY`
